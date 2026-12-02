@@ -26,6 +26,7 @@ import {
 import ContentWorkflow from "@/components/content-workflow";
 import CampaignComposer from "@/components/campaign-composer";
 import CampaignEditor from "@/components/campaign-editor";
+import { OPERATOR_NAME, OPERATOR_ROLE, formatLongDate, greetingForHour, operatorInitials } from "@/lib/operator";
 
 function Mark({ small = false }: { small?: boolean }) {
   return <span className={`brand-mark${small ? " brand-mark-small" : ""}`} aria-hidden="true"><span>f</span></span>;
@@ -66,7 +67,7 @@ function Sidebar({ campaignCount, brandName }: { campaignCount: number | null; b
         <div className="workspace-label">YOUR BRAND</div>
         <div className="brand-switcher" aria-label={`Current brand: ${brandName}`}><Mark small /><span><strong>{brandName}</strong><small>Brand workspace</small></span><span className="chevron">⌄</span></div>
         <div className="demo-note"><span className="demo-spark">✦</span><div><strong>Your creative copilot</strong><p>Draft ideas and stay on brand.</p></div></div>
-        <div className="profile"><span className="avatar">JD</span><span><strong>Jamie Davis</strong><small>Marketing team</small></span><span className="more">···</span></div>
+        <div className="profile"><span className="avatar">{operatorInitials()}</span><span><strong>{OPERATOR_NAME || "Your account"}</strong><small>{OPERATOR_ROLE}</small></span><span className="more">···</span></div>
       </div>
     </aside>
   );
@@ -227,6 +228,14 @@ export default function Home() {
   const [searchQuery, setSearchQuery] = useState("");
   const [showQuickNav, setShowQuickNav] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  // Read the clock after mount so server-rendered HTML never bakes in a stale date.
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const greeting = now ? greetingForHour(now.getHours()) : { text: "Welcome", icon: "✦" };
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null);
   const [retryKey, setRetryKey] = useState(0);
@@ -384,9 +393,9 @@ export default function Home() {
     <div className="app-shell">
       <Sidebar campaignCount={campaignCount} brandName={brandName} />
       <main className="main-content" id="overview">
-        <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <strong>{overview.status === "success" ? overview.data.period : "Overview"}</strong></div><div className="topbar-right"><ThemeToggle /><button type="button" className="refresh-button" onClick={retry}>↻ Refresh</button><span className="demo-pill"><i /> DEMO DATA</span><button type="button" className="icon-button" aria-label="Notifications" aria-expanded={showNotifications} onClick={() => setShowNotifications((value) => !value)}>♧<i /></button><span className="top-avatar">JD</span></div>{showNotifications && <div className="notifications-panel" role="dialog" aria-label="Notifications"><div className="notifications-heading"><strong>Notifications</strong><button type="button" onClick={() => setShowNotifications(false)} aria-label="Close notifications">×</button></div>{resourceErrors.map((resource, index) => <p className="notification-error" key={`error-${index}`}>API request needs attention: {resource.message}</p>)}{activity.status === "success" && activity.data.items.slice(0, 4).map((item) => <a href="#activity" className="notification-item" key={item.id} onClick={() => setShowNotifications(false)}><span className={`activity-dot ${item.kind}`} /><span><strong>{item.title}</strong><small>{item.detail}</small></span></a>)}{resourceErrors.length === 0 && (activity.status !== "success" || activity.data.items.length === 0) && <p className="notification-empty">No new notifications.</p>}</div>}</header>
+        <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <strong>{overview.status === "success" ? overview.data.period : "Overview"}</strong></div><div className="topbar-right"><ThemeToggle /><button type="button" className="refresh-button" onClick={retry}>↻ Refresh</button><span className="demo-pill"><i /> DEMO DATA</span><button type="button" className="icon-button" aria-label="Notifications" aria-expanded={showNotifications} onClick={() => setShowNotifications((value) => !value)}>♧<i /></button><span className="top-avatar">{operatorInitials()}</span></div>{showNotifications && <div className="notifications-panel" role="dialog" aria-label="Notifications"><div className="notifications-heading"><strong>Notifications</strong><button type="button" onClick={() => setShowNotifications(false)} aria-label="Close notifications">×</button></div>{resourceErrors.map((resource, index) => <p className="notification-error" key={`error-${index}`}>API request needs attention: {resource.message}</p>)}{activity.status === "success" && activity.data.items.slice(0, 4).map((item) => <a href="#activity" className="notification-item" key={item.id} onClick={() => setShowNotifications(false)}><span className={`activity-dot ${item.kind}`} /><span><strong>{item.title}</strong><small>{item.detail}</small></span></a>)}{resourceErrors.length === 0 && (activity.status !== "success" || activity.data.items.length === 0) && <p className="notification-empty">No new notifications.</p>}</div>}</header>
         <div className="page-wrap">
-          <section className="welcome-row"><div><div className="eyebrow">SATURDAY, OCTOBER 24, 2026 <span className="welcome-spark">✦</span></div><h1>Good morning, Jamie <span>☀️</span></h1><p>Here’s what’s happening with your marketing today.</p></div><CampaignComposer onCreated={addCampaign} /></section>
+          <section className="welcome-row"><div><div className="eyebrow">{now ? formatLongDate(now).toUpperCase() : "WELCOME"} <span className="welcome-spark">✦</span></div><h1>{greeting.text}{OPERATOR_NAME ? `, ${OPERATOR_NAME}` : ""} <span>{greeting.icon}</span></h1><p>Here’s what’s happening with your marketing today.</p></div><CampaignComposer onCreated={addCampaign} /></section>
 
           <div className="demo-banner"><span className="banner-icon">✦</span><span><strong>Your workspace, ready to explore.</strong> Everything you see here is sample data. AI and social integrations aren’t connected.</span><a href="#studio">Explore the studio <span>→</span></a></div>
 

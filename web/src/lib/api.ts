@@ -316,7 +316,8 @@ function errorDetail(payload: unknown): string | null {
     const messages = payload.detail
       .filter(isRecord)
       .map((entry) => entry.msg)
-      .filter(isString);
+      .filter(isString)
+      .map((message) => message.replace(/^Value error, /, ""));
     if (messages.length) return messages.join("; ");
   }
   return null;
@@ -403,4 +404,47 @@ export function rescheduleCalendarEntry(id: string, scheduledFor: string): Promi
 
 export async function unscheduleCalendarEntry(id: string): Promise<void> {
   await requestApiData(`/api/calendar/${encodeURIComponent(id)}`, (value): value is undefined => value === undefined, { method: "DELETE" });
+}
+
+export type PosterTemplate = "quote" | "tip" | "feature" | "announcement";
+export type PosterFormat = "landscape" | "square";
+export type PosterTheme = "violet" | "midnight" | "sunrise";
+
+export interface PosterRenderRequest {
+  template: PosterTemplate;
+  format: PosterFormat;
+  theme: PosterTheme;
+  headline: string;
+  body?: string;
+  cta?: string;
+}
+
+export interface PosterResponse {
+  template: PosterTemplate;
+  format: PosterFormat;
+  theme: PosterTheme;
+  width: number;
+  height: number;
+  svg: string;
+  alt_text: string;
+  disclaimer: string;
+}
+
+export function isPosterResponse(value: unknown): value is PosterResponse {
+  return (
+    isRecord(value) &&
+    (value.template === "quote" || value.template === "tip" || value.template === "feature" || value.template === "announcement") &&
+    (value.format === "landscape" || value.format === "square") &&
+    (value.theme === "violet" || value.theme === "midnight" || value.theme === "sunrise") &&
+    isNumber(value.width) &&
+    isNumber(value.height) &&
+    isString(value.svg) &&
+    value.svg.startsWith("<svg") &&
+    isString(value.alt_text) &&
+    isString(value.disclaimer)
+  );
+}
+
+export function renderPoster(request: PosterRenderRequest, signal?: AbortSignal): Promise<PosterResponse> {
+  return requestApiData("/api/posters/render", isPosterResponse, { method: "POST", body: request, signal });
 }

@@ -18,6 +18,7 @@ import {
   type GeneratedContent,
   type SavedDraft,
 } from "@/lib/api";
+import PosterStudio, { headlineFromCaption, type PosterSeed } from "@/components/poster-studio";
 
 const platforms = [
   ["x", "X"],
@@ -73,11 +74,13 @@ function DraftCard({
   onSave,
   onApprove,
   onSchedule,
+  onMakePoster,
 }: {
   draft: SavedDraft;
   onSave: (draftId: string, caption: string, hashtags: string[]) => Promise<SavedDraft>;
   onApprove: (draftId: string) => Promise<void>;
   onSchedule: (draftId: string, scheduledFor: string) => Promise<void>;
+  onMakePoster: (draft: SavedDraft) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [caption, setCaption] = useState(draft.caption);
@@ -163,6 +166,7 @@ function DraftCard({
           </>
         ) : (
           <>
+            <button className="secondary-action poster-action" type="button" disabled={busy} onClick={() => onMakePoster(draft)}>Make poster</button>
             <button className="secondary-action" type="button" disabled={busy} onClick={() => setEditing(true)}>Edit</button>
             {draft.status === "draft" && <button className="workflow-button compact" type="button" disabled={busy} onClick={approve}>{busy ? "Updating…" : "Mark approved"}</button>}
             {draft.status === "approved" && <button className="workflow-button compact" type="button" disabled={busy} onClick={() => setScheduling((value) => !value)}>{scheduling ? "Hide picker" : "Schedule locally"}</button>}
@@ -195,6 +199,7 @@ export default function ContentWorkflow() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const [posterSeed, setPosterSeed] = useState<PosterSeed | null>(null);
   const captionCharacterCount = Array.from(caption).length;
 
   useEffect(() => {
@@ -293,6 +298,10 @@ export default function ContentWorkflow() {
     applyDraftUpdate(updatedDraft);
   }
 
+  function makePoster(draft: SavedDraft) {
+    setPosterSeed((current) => ({ id: (current?.id ?? 0) + 1, headline: headlineFromCaption(draft.caption) }));
+  }
+
   async function scheduleDraft(draftId: string, scheduledFor: string) {
     await scheduleDraftRequest({ draft_id: draftId, scheduled_for: scheduledFor });
     setSuccessMessage("Draft scheduled in the local planning calendar. Nothing was published.");
@@ -327,12 +336,14 @@ export default function ContentWorkflow() {
         </section>}
       </div>
 
+      <PosterStudio seed={posterSeed} />
+
       <section className="saved-drafts-section" aria-labelledby="saved-drafts-title">
         <div className="saved-drafts-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h3 id="saved-drafts-title">Saved drafts</h3></div>{drafts.status === "success" && <span className="draft-total">{drafts.data.total} {drafts.data.total === 1 ? "draft" : "drafts"}</span>}</div>
         {drafts.status === "loading" && <div className="resource-state">Loading saved drafts…</div>}
         {drafts.status === "error" && <div className="resource-state resource-error" role="alert"><span>{drafts.message}</span><button type="button" onClick={refreshDrafts}>Retry</button></div>}
         {drafts.status === "success" && drafts.data.items.length === 0 && <div className="workflow-empty"><span>✦</span><strong>No saved drafts yet</strong><p>Generate a draft, review it, and save it here.</p></div>}
-        {drafts.status === "success" && drafts.data.items.length > 0 && <div className="saved-drafts-grid">{drafts.data.items.map((draft) => <DraftCard key={draft.id} draft={draft} onSave={updateDraft} onApprove={approveDraft} onSchedule={scheduleDraft} />)}</div>}
+        {drafts.status === "success" && drafts.data.items.length > 0 && <div className="saved-drafts-grid">{drafts.data.items.map((draft) => <DraftCard key={draft.id} draft={draft} onSave={updateDraft} onApprove={approveDraft} onSchedule={scheduleDraft} onMakePoster={makePoster} />)}</div>}
       </section>
     </div>
   );

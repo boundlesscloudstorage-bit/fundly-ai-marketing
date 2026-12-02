@@ -55,6 +55,7 @@ Dashboard campaign and calendar counts use persistent database storage. Engageme
 - `GET /api/drafts` — lists persistent saved drafts.
 - `POST /api/drafts` — saves reviewed content as a draft (201 response).
 - `PATCH /api/drafts/{draft_id}` — edits caption/hashtags or marks a draft approved.
+- `POST /api/posters/render` — renders a branded poster (`quote`, `tip`, `feature` or `announcement` template; `landscape` 1200×675 or `square` 1080×1080; `violet`, `midnight` or `sunrise` theme) as SVG. It is stateless, applies the same unsupported-investment-claim checks as drafts, and always includes a risk disclaimer that cannot be turned off. Review the wording in `app/services/poster_renderer.py` (`RISK_DISCLAIMER`) with your compliance adviser before publishing.
 
 The Next.js dashboard loads these endpoints directly from the API. Campaign and calendar counts reflect locally persisted records; engagement and reach remain demonstration estimates. AI generation is performed server-side, and the API key is never sent to the browser. No social integration is connected.
 
@@ -119,7 +120,7 @@ $body = @{
 Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/content/generate -ContentType "application/json" -Body $body
 ```
 
-Open the dashboard and use the Content Studio to generate, edit, and save drafts. The Saved Drafts section supports further edits and approval status changes.
+Open the dashboard and use the Content Studio to generate, edit, and save drafts. Use **Make poster** on a saved draft (or the Poster Studio form) to preview a branded poster and download it as SVG or PNG; nothing is posted anywhere. The Saved Drafts section supports further edits and approval status changes.
 
 ## Development checks
 

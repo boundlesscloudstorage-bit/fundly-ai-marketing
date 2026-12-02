@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import timezone
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -32,6 +32,8 @@ from app.models import (
     GeneratedContent,
     HealthResponse,
     OverviewResponse,
+    PosterRenderRequest,
+    PosterResponse,
     SaveDraftRequest,
     ScheduleCreateRequest,
     ScheduleUpdateRequest,
@@ -59,9 +61,16 @@ from app.services.content_generator import (
     ContentGenerator,
 )
 from app.services.draft_repository import DraftRepository, DraftVersionConflict
+from app.services.poster_renderer import render_poster
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+def current_period(now: datetime | None = None) -> str:
+    """Label the dashboard period with the current month, e.g. 'December 2026'."""
+    moment = now or datetime.now(timezone.utc)
+    return f"{moment.strftime('%B')} {moment.year}"
 
 
 def _get_draft_repository(request: Request) -> DraftRepository:
@@ -98,6 +107,7 @@ def get_overview(
     calendar_entries = calendar_repository.list(session)
     overview = {
         **OVERVIEW,
+        "period": current_period(),
         "metrics": [
             {
                 "label": "Active campaigns",
@@ -367,6 +377,20 @@ def update_draft(
     if updated is None:
         raise HTTPException(status_code=404, detail=f"Draft '{draft_id}' was not found")
     return updated
+
+
+@router.post(
+    "/api/posters/render",
+    response_model=PosterResponse,
+    tags=["posters"],
+    summary="Render a branded Fundly poster as SVG",
+)
+def render_poster_endpoint(request: PosterRenderRequest) -> PosterResponse:
+    """Render a template-based poster. Stateless: nothing is stored or published.
+
+    The risk disclaimer is always included and cannot be disabled.
+    """
+    return render_poster(request)
 
 
 def _log_database_failure(context: str, error: Exception) -> None:

@@ -299,6 +299,44 @@ class DraftListResponse(StrictModel):
     is_demo: bool = True
 
 
+PosterTemplate = Literal["quote", "tip", "feature", "announcement"]
+PosterFormat = Literal["landscape", "square"]
+PosterTheme = Literal["violet", "midnight", "sunrise"]
+
+
+class PosterRenderRequest(StrictModel):
+    template: PosterTemplate = "quote"
+    format: PosterFormat = "landscape"
+    theme: PosterTheme = "violet"
+    headline: str = Field(min_length=3, max_length=140)
+    body: str | None = Field(default=None, max_length=220)
+    cta: str | None = Field(default=None, max_length=32)
+
+    @field_validator("headline")
+    @classmethod
+    def normalize_headline(cls, value: str) -> str:
+        return _normalize_marketing_input(value, "headline")
+
+    @field_validator("body", "cta")
+    @classmethod
+    def normalize_optional_text(cls, value: str | None, info) -> str | None:
+        if value is None:
+            return None
+        cleaned = _normalize_marketing_input(value, info.field_name, allow_empty=True)
+        return cleaned or None
+
+
+class PosterResponse(StrictModel):
+    template: PosterTemplate
+    format: PosterFormat
+    theme: PosterTheme
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+    svg: str
+    alt_text: str
+    disclaimer: str
+
+
 def _normalize_marketing_input(value: str, field_name: str, allow_empty: bool = False) -> str:
     cleaned = " ".join(value.split())
     if not cleaned and not allow_empty:

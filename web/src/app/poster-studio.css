@@ -1,0 +1,7 @@
+.poster-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:20px;align-items:start}
+.poster-preview{display:grid;gap:10px;align-content:start;min-width:0}
+.poster-image{width:100%;height:auto;display:block;border:1px solid #e9e7ee;border-radius:9px;box-shadow:0 6px 18px #30215014}
+.poster-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.saved-draft-actions .poster-action{margin-right:auto}
+@media(max-width:900px){.poster-layout{grid-template-columns:1fr}}
+:root[data-theme="dark"] .poster-image{border-color:#38334a}
