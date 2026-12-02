@@ -545,3 +545,41 @@ export function setPublishingPaused(paused: boolean): Promise<PublishStatusRespo
 export function runPublishing(): Promise<PublishRunResponse> {
   return requestApiData("/api/publishing/run", isPublishRunResponse, { method: "POST" });
 }
+
+export type XConnectionStatus = {
+  configured: boolean;
+  connected: boolean;
+  needs_reconnect: boolean;
+  username: string | null;
+  scopes: string[];
+  connected_at: string | null;
+};
+
+export function isXConnectionStatus(value: unknown): value is XConnectionStatus {
+  return (
+    isRecord(value) &&
+    isBoolean(value.configured) &&
+    isBoolean(value.connected) &&
+    isBoolean(value.needs_reconnect) &&
+    (value.username === null || isString(value.username)) &&
+    isStringArray(value.scopes) &&
+    (value.connected_at === null || isString(value.connected_at))
+  );
+}
+
+export function getXStatus(signal?: AbortSignal): Promise<XConnectionStatus> {
+  return requestApiData("/api/x/status", isXConnectionStatus, { signal });
+}
+
+export async function startXConnect(): Promise<string> {
+  const result = await requestApiData(
+    "/api/x/connect",
+    (value): value is { authorize_url: string } => isRecord(value) && isString(value.authorize_url),
+    { method: "POST" },
+  );
+  return result.authorize_url;
+}
+
+export function disconnectX(): Promise<XConnectionStatus> {
+  return requestApiData("/api/x/disconnect", isXConnectionStatus, { method: "POST" });
+}

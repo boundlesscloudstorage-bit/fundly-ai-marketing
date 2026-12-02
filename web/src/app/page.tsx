@@ -27,6 +27,7 @@ import ContentWorkflow from "@/components/content-workflow";
 import CampaignComposer from "@/components/campaign-composer";
 import CampaignEditor from "@/components/campaign-editor";
 import PublishingPanel from "@/components/publishing-panel";
+import XConnectionPanel from "@/components/x-connection-panel";
 import { OPERATOR_NAME, OPERATOR_ROLE, formatLongDate, greetingForHour, operatorInitials } from "@/lib/operator";
 
 function Mark({ small = false }: { small?: boolean }) {
@@ -444,6 +445,7 @@ export default function Home() {
             <div className="panel-footnote"><span>◷</span> Activity is local workspace data; no publishing occurs.</div>
           </section>
 
+          <XConnectionPanel />
           <PublishingPanel />
 
           <section className="studio-section" id="studio">

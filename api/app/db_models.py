@@ -116,3 +116,31 @@ class PublishLogRecord(Base):
     external_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     reason: Mapped[str | None] = mapped_column(String(240), nullable=True)
     created_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class XConnectionRecord(Base):
+    """The connected X account for a brand. Tokens are stored encrypted, never in plain text."""
+
+    __tablename__ = "x_connections"
+
+    brand_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    x_user_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    x_username: Mapped[str] = mapped_column(String(40), nullable=False)
+    access_token_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    refresh_token_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    scope: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    expires_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False)
+    needs_reconnect: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    connected_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class XOAuthStateRecord(Base):
+    """One-time sign-in attempt: the state value and PKCE verifier, deleted when used."""
+
+    __tablename__ = "x_oauth_states"
+
+    state: Mapped[str] = mapped_column(String(100), primary_key=True)
+    brand_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    code_verifier: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False, index=True)

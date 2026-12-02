@@ -6,7 +6,7 @@ import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
@@ -65,7 +65,10 @@ from app.services.content_generator import (
 )
 from app.services.draft_repository import DraftRepository, DraftVersionConflict
 from app.services.poster_renderer import render_poster
+from app.config import load_x_settings
+from app.models import XConnectStartResponse, XConnectionStatus
 from app.services.publisher import LivePublishingUnavailable, PublishService
+from app.services.x_connection import XConnectionError, XConnectionService
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -91,6 +94,10 @@ def _get_calendar_repository(request: Request) -> CalendarRepository:
 
 def _get_publish_service(request: Request) -> PublishService:
     return request.app.state.publish_service
+
+
+def _get_x_service(request: Request) -> XConnectionService:
+    return request.app.state.x_service
 
 
 @router.get("/health", response_model=HealthResponse, tags=["system"])
@@ -401,6 +408,58 @@ def render_poster_endpoint(request: PosterRenderRequest) -> PosterResponse:
     return render_poster(request)
 
 
+@router.get("/api/x/status", response_model=XConnectionStatus, tags=["x"])
+def x_status(
+    session: Session = Depends(get_session),
+    service: XConnectionService = Depends(_get_x_service),
+) -> XConnectionStatus:
+    """Whether X sign-in is configured and which account is connected (never any token)."""
+    return XConnectionStatus(**service.status(session))
+
+
+@router.post("/api/x/connect", response_model=XConnectStartResponse, tags=["x"])
+def x_connect(
+    session: Session = Depends(get_session),
+    service: XConnectionService = Depends(_get_x_service),
+) -> XConnectStartResponse:
+    """Start X sign-in: returns the X authorization address for the browser to open."""
+    try:
+        return XConnectStartResponse(authorize_url=service.start_authorization(session))
+    except XConnectionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@router.get("/api/x/callback", tags=["x"], include_in_schema=False)
+def x_callback(
+    state: str = "",
+    code: str = "",
+    error: str = "",
+    session: Session = Depends(get_session),
+    service: XConnectionService = Depends(_get_x_service),
+) -> RedirectResponse:
+    """X sends the browser back here; finish sign-in, then return to the dashboard."""
+    origin = service.settings.web_origin.rstrip("/")
+    if error or not state or not code:
+        return RedirectResponse(f"{origin}/?x=denied", status_code=303)
+    try:
+        service.complete_authorization(session, state=state, code=code)
+    except XConnectionError as exc:
+        from urllib.parse import quote
+
+        return RedirectResponse(f"{origin}/?x=error&reason={quote(str(exc))}", status_code=303)
+    return RedirectResponse(f"{origin}/?x=connected", status_code=303)
+
+
+@router.post("/api/x/disconnect", response_model=XConnectionStatus, tags=["x"])
+def x_disconnect(
+    session: Session = Depends(get_session),
+    service: XConnectionService = Depends(_get_x_service),
+) -> XConnectionStatus:
+    """Forget the saved X login (it can be revoked at x.com/settings/connected_apps)."""
+    service.disconnect(session)
+    return XConnectionStatus(**service.status(session))
+
+
 @router.get("/api/publishing/status", response_model=PublishStatusResponse, tags=["publishing"])
 def publishing_status(
     session: Session = Depends(get_session),
@@ -472,6 +531,7 @@ def create_app(
     campaign_repository: CampaignRepository | None = None,
     calendar_repository: CalendarRepository | None = None,
     publish_service: PublishService | None = None,
+    x_service: XConnectionService | None = None,
 ) -> FastAPI:
     """Create an app with an injectable session factory for isolated tests."""
     application = FastAPI(
@@ -488,6 +548,7 @@ def create_app(
     application.state.campaign_repository = campaign_repository or CampaignRepository()
     application.state.calendar_repository = calendar_repository or CalendarRepository()
     application.state.publish_service = publish_service or PublishService()
+    application.state.x_service = x_service or XConnectionService(load_x_settings())
     application.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],

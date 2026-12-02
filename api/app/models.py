@@ -426,3 +426,16 @@ def _normalize_hashtags(values: list[str]) -> list[str]:
         _reject_unsupported_claims(tag, "hashtags")
         normalized.append(tag)
     return normalized
+
+
+class XConnectionStatus(StrictModel):
+    configured: bool
+    connected: bool
+    needs_reconnect: bool
+    username: str | None = None
+    scopes: list[str] = Field(default_factory=list)
+    connected_at: datetime | None = None
+
+
+class XConnectStartResponse(StrictModel):
+    authorize_url: str

@@ -49,3 +49,38 @@ def load_gemini_settings(env_file: Path | None = None) -> GeminiSettings:
         model=model or DEFAULT_GEMINI_MODEL,
         use_proxy=proxy_setting in {"1", "true", "yes", "on"},
     )
+
+
+DEFAULT_X_REDIRECT_URI = "http://localhost:8000/api/x/callback"
+DEFAULT_WEB_ORIGIN = "http://localhost:3000"
+
+
+@dataclass(frozen=True)
+class XSettings:
+    """X (Twitter) OAuth 2.0 app settings. Secrets never appear in repr or logs."""
+
+    client_id: str = field(default="", repr=False)
+    client_secret: str = field(default="", repr=False)
+    token_key: str = field(default="", repr=False)
+    redirect_uri: str = DEFAULT_X_REDIRECT_URI
+    web_origin: str = DEFAULT_WEB_ORIGIN
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.client_id and self.client_secret and self.token_key)
+
+
+def load_x_settings(env_file: Path | None = None) -> XSettings:
+    """Read X settings from process env first, then the backend env file."""
+    file_values = dotenv_values(env_file or API_ENV_FILE)
+
+    def pick(name: str) -> str:
+        return _first_nonblank(os.getenv(name), file_values.get(name))
+
+    return XSettings(
+        client_id=pick("X_CLIENT_ID"),
+        client_secret=pick("X_CLIENT_SECRET"),
+        token_key=pick("X_TOKEN_KEY"),
+        redirect_uri=pick("X_REDIRECT_URI") or DEFAULT_X_REDIRECT_URI,
+        web_origin=pick("WEB_ORIGIN") or DEFAULT_WEB_ORIGIN,
+    )
