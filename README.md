@@ -56,6 +56,7 @@ Dashboard campaign and calendar counts use persistent database storage. Engageme
 - `POST /api/drafts` — saves reviewed content as a draft (201 response).
 - `PATCH /api/drafts/{draft_id}` — edits caption/hashtags or marks a draft approved.
 - `POST /api/posters/render` — renders a branded poster (`quote`, `tip`, `feature` or `announcement` template; `landscape` 1200×675 or `square` 1080×1080; `violet`, `midnight` or `sunrise` theme) as SVG. It is stateless, applies the same unsupported-investment-claim checks as drafts, and always includes a risk disclaimer that cannot be turned off. Review the wording in `app/services/poster_renderer.py` (`RISK_DISCLAIMER`) with your compliance adviser before publishing.
+- `GET /api/publishing/status`, `POST /api/publishing/pause`, `POST /api/publishing/resume`, `POST /api/publishing/run`, `GET /api/publishing/log` — the X publishing pipeline. **Dry run only:** it records what *would* be posted to an audit log and never contacts X. Only entries scheduled from a saved, still-approved X draft are processed; unapproved drafts, unsupported investment claims and text over 280 characters are blocked with a reason. Pause is an emergency stop. `X_PUBLISH_MODE=live` is refused until live posting is built.
 
 The Next.js dashboard loads these endpoints directly from the API. Campaign and calendar counts reflect locally persisted records; engagement and reach remain demonstration estimates. AI generation is performed server-side, and the API key is never sent to the browser. No social integration is connected.
 
@@ -121,6 +122,25 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8000/api/content/generate -
 ```
 
 Open the dashboard and use the Content Studio to generate, edit, and save drafts. Use **Make poster** on a saved draft (or the Poster Studio form) to preview a branded poster and download it as SVG or PNG; nothing is posted anywhere. The Saved Drafts section supports further edits and approval status changes.
+
+### Publishing (dry run)
+
+The dashboard's **X publishing** panel shows what is due, lets you pause or resume, and lists every attempt. To process due posts on a timer instead of by button, run a second API-style process (same virtual environment):
+
+```powershell
+cd C:\Users\PC\fundly-ai-marketing\api
+.\.venv\Scripts\Activate.ps1
+python -m app.publish_worker --once     # one pass
+python -m app.publish_worker            # every 60 seconds until Ctrl+C
+```
+
+After pulling this version, apply the new migration once (it only adds the `publish_log` and `app_settings` tables). Back up a local SQLite file first:
+
+```powershell
+cd C:\Users\PC\fundly-ai-marketing\api
+Copy-Item fundly.db fundly-backup.db
+alembic upgrade head
+```
 
 ## Development checks
 

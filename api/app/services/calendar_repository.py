@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timezone
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import delete, select
@@ -53,7 +53,7 @@ class CalendarRepository:
                 title=draft.topic,
                 body=draft.caption,
                 status="Scheduled",
-                scheduled_for=request.scheduled_for,
+                scheduled_for=_as_utc(request.scheduled_for),
                 is_demo=True,
             )
             session.add(record)
@@ -64,7 +64,7 @@ class CalendarRepository:
             record = session.get(CalendarRecord, entry_id)
             if record is None:
                 raise CalendarEntryNotFound
-            record.scheduled_for = request.scheduled_for
+            record.scheduled_for = _as_utc(request.scheduled_for)
         return _to_response(record)
 
     def unschedule(self, session: Session, entry_id: str) -> None:
@@ -73,6 +73,11 @@ class CalendarRepository:
             if record is None:
                 raise CalendarEntryNotFound
             session.delete(record)
+
+
+def _as_utc(value: datetime) -> datetime:
+    """Store instants in UTC: SQLite drops UTC offsets, which would shift the time."""
+    return value.astimezone(timezone.utc)
 
 
 def _platform_label(platform: str) -> str:

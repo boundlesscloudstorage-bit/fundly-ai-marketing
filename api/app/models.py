@@ -299,6 +299,42 @@ class DraftListResponse(StrictModel):
     is_demo: bool = True
 
 
+PublishStatus = Literal["dry_run", "published", "failed", "blocked"]
+
+
+class PublishLogItem(StrictModel):
+    id: str
+    calendar_entry_id: str
+    draft_id: str | None = None
+    mode: str
+    status: PublishStatus
+    text: str
+    external_id: str | None = None
+    reason: str | None = None
+    created_at: str
+
+
+class PublishLogResponse(StrictModel):
+    items: list[PublishLogItem]
+    total: int = Field(ge=0)
+
+
+class PublishStatusResponse(StrictModel):
+    mode: str
+    paused: bool
+    due_count: int = Field(ge=0)
+    attention_count: int = Field(default=0, ge=0)
+    live_available: bool = False
+    note: str
+
+
+class PublishRunResponse(StrictModel):
+    mode: str
+    paused: bool
+    processed: int = Field(ge=0)
+    items: list[PublishLogItem]
+
+
 PosterTemplate = Literal["quote", "tip", "feature", "announcement"]
 PosterFormat = Literal["landscape", "square"]
 PosterTheme = Literal["violet", "midnight", "sunrise"]

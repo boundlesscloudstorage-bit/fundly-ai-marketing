@@ -1,0 +1,30 @@
+.publishing-panel{margin-top:18px;display:grid;gap:12px}
+.publishing-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.publishing-head h2{font-size:15px;margin:6px 0 0}
+.publishing-badges{display:flex;gap:6px}
+.publishing-attention strong{color:#a2631a}
+.publish-badge{border-radius:5px;padding:4px 7px;font-size:8px;font-weight:750;letter-spacing:.6px;background:#f3effc;color:#7252c6;white-space:nowrap}
+.publish-badge.paused{background:#fdf1e3;color:#a2631a}
+.publish-badge.status-dry_run{background:#f2effb;color:#7755c9}
+.publish-badge.status-published{background:#eaf6ef;color:#4e966f}
+.publish-badge.status-blocked{background:#fdf1e3;color:#a2631a}
+.publish-badge.status-failed{background:#fbeceb;color:#a54842}
+.publishing-note{font-size:10px;color:#777285;margin:0;line-height:1.55}
+.publishing-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.publishing-due{margin-right:auto;font-size:10px;color:#777285}
+.publishing-due strong{font-size:15px;color:#343246;margin-right:3px}
+.publishing-log{display:grid;gap:8px;border-top:1px solid #efedf3;padding-top:12px}
+.publishing-log-title{font-size:9px;font-weight:700;letter-spacing:.6px;color:#8c8998;text-transform:uppercase}
+.publish-log-item{border:1px solid #efedf3;border-radius:8px;padding:10px 12px}
+.publish-log-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.publish-log-top time{font-size:9px;color:#9693a0}
+.publish-log-text{font-size:10px;line-height:1.55;color:#5e5b6c;margin:7px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.publish-log-reason{font-size:9px;color:#a2631a;margin:5px 0 0}
+:root[data-theme="dark"] .publishing-panel .publishing-due strong{color:#f1eff8}
+:root[data-theme="dark"] .publish-badge{background:#2b2640;color:#c2b3ff}
+:root[data-theme="dark"] .publish-badge.paused,:root[data-theme="dark"] .publish-badge.status-blocked{background:#3a2f1f;color:#f0c58a}
+:root[data-theme="dark"] .publish-badge.status-published{background:#21392e;color:#9ad2ae}
+:root[data-theme="dark"] .publish-badge.status-failed{background:#3a272b;color:#f0aaa5}
+:root[data-theme="dark"] .publishing-note,:root[data-theme="dark"] .publish-log-text,:root[data-theme="dark"] .publishing-due{color:#aaa6bb}
+:root[data-theme="dark"] .publish-log-item,:root[data-theme="dark"] .publishing-log{border-color:#38334a}
+:root[data-theme="dark"] .publishing-attention strong{color:#f0c58a}

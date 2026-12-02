@@ -26,6 +26,7 @@ import {
 import ContentWorkflow from "@/components/content-workflow";
 import CampaignComposer from "@/components/campaign-composer";
 import CampaignEditor from "@/components/campaign-editor";
+import PublishingPanel from "@/components/publishing-panel";
 import { OPERATOR_NAME, OPERATOR_ROLE, formatLongDate, greetingForHour, operatorInitials } from "@/lib/operator";
 
 function Mark({ small = false }: { small?: boolean }) {
@@ -61,6 +62,7 @@ function Sidebar({ campaignCount, brandName }: { campaignCount: number | null; b
         <a className="nav-item active" href="#overview"><span className="nav-icon">⌂</span>Overview</a>
         <a className="nav-item" href="#campaigns"><span className="nav-icon">◫</span>Campaigns<span className="nav-count">{campaignCount ?? "–"}</span></a>
         <a className="nav-item" href="#calendar"><span className="nav-icon">▦</span>Content calendar</a>
+        <a className="nav-item" href="#publishing"><span className="nav-icon">➤</span>Publishing</a>
         <a className="nav-item" href="#studio"><span className="nav-icon">✳</span>Content studio<span className="nav-dot" /></a>
       </nav>
       <div className="sidebar-bottom">
@@ -441,6 +443,8 @@ export default function Home() {
             {activity.status === "success" && visibleActivity.length > 0 && <div className="activity-list">{visibleActivity.map((item) => <article className="activity-item" key={item.id}><span className={`activity-dot ${item.kind}`} /><div><strong>{item.title}</strong><p>{item.detail}</p></div><time dateTime={item.occurred_at}>{new Intl.DateTimeFormat("en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(item.occurred_at))}</time></article>)}</div>}
             <div className="panel-footnote"><span>◷</span> Activity is local workspace data; no publishing occurs.</div>
           </section>
+
+          <PublishingPanel />
 
           <section className="studio-section" id="studio">
             <div className="studio-intro"><div><div className="eyebrow"><span className="eyebrow-star">✦</span> YOUR CREATIVE CORNER</div><h2>Content studio</h2><p>Create a demo draft, refine it, and keep it in your workspace.</p></div></div>

@@ -6,11 +6,12 @@ Current state of the Fundly AI Marketing Agent, for whoever (person or AI agent)
 - FastAPI backend (`api/`) with campaigns, drafts, calendar, Gemini content generation and **poster rendering**; SQLite by default, PostgreSQL optional; Alembic migrations.
 - Next.js dashboard (`web/`): campaigns, content studio, saved drafts, local calendar, search/export, **Poster Studio** (SVG/PNG download).
 - Guardrails: unsupported-investment-claim filter on drafts and posters; every poster carries a risk disclaimer.
-- Checks: `cd api && python -m unittest discover -s tests` (72 tests), `cd web && npm run lint && npm run build`.
+- **X publishing pipeline in dry-run mode**: `app/services/publisher.py`, `app/publish_worker.py`, `publish_log`/`app_settings` tables (migration `20261202_05`), dashboard "X publishing" panel with pause switch and audit log. Nothing is ever sent to X yet.
+- Checks: `cd api && python -m unittest discover -s tests` (87 tests), `cd web && npm run lint && npm run build`.
 
 ## Not built yet (roadmap order)
-1. **X (Twitter) connection**: OAuth 2.0 PKCE login, token storage encrypted server-side, publish approved drafts with an attached poster (needs X developer app keys and a check of current API tier pricing/limits).
-2. **Real scheduler/worker** that publishes due calendar entries (today "schedule" is a local planning entry only).
+1. **Live X posting**: OAuth 2.0 PKCE sign-in, encrypted token storage (needs the `cryptography` package and a key in `api/.env`), a real `SocialPoster` implementation behind the existing interface, poster image upload. Needs X developer app keys and a check of the current API tier/limits; verify against X's current docs before writing any endpoint code. Then allow `X_PUBLISH_MODE=live` and make the first post a manually approved one.
+2. Run the worker as a managed background process once hosted (today: `python -m app.publish_worker`, or the dashboard button).
 3. **Approve-before-send replies**: monitor mentions, draft replies, human approves. Suggest-only for discovery; no unsolicited auto-replies to strangers.
 4. **Fundly integration** with scoped, read-only access (features, milestones, brand assets) instead of generic copy.
 5. **Link tracking**: UTM-tag every link and log the UTM at Fundly signup.
@@ -18,6 +19,8 @@ Current state of the Fundly AI Marketing Agent, for whoever (person or AI agent)
 7. Confirm real Fundly brand colours/logo (poster themes are placeholders derived from the dashboard purple) and the compliance wording of the disclaimer.
 
 ## Gotchas
+- Calendar times are now stored in UTC (SQLite drops UTC offsets, which used to shift times by the user's offset). Entries created before this fix on SQLite may be off by that offset; reschedule them if they look wrong.
+- After pulling, run `alembic upgrade head` (back up `fundly.db` first) or the publishing endpoints fail with a missing-table error.
 - Dashboard greeting/initials come from `NEXT_PUBLIC_OPERATOR_NAME` / `NEXT_PUBLIC_OPERATOR_ROLE` (set in git-ignored `web/.env.local`; restart `npm run dev` after changing). The date and greeting follow the browser clock; the overview period follows the server's current month.
 - `api/.env` may point `DATABASE_URL` at a hosted PostgreSQL database. If it is unreachable the dashboard shows "Draft storage is temporarily unavailable". For local work set `$env:DATABASE_URL = "sqlite:///./fundly.db"` before starting uvicorn (process env overrides `api/.env`).
 - `api/.env` holds secrets (Gemini key); never commit or paste it. It is git-ignored.

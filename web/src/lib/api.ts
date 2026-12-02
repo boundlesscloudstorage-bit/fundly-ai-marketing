@@ -448,3 +448,100 @@ export function isPosterResponse(value: unknown): value is PosterResponse {
 export function renderPoster(request: PosterRenderRequest, signal?: AbortSignal): Promise<PosterResponse> {
   return requestApiData("/api/posters/render", isPosterResponse, { method: "POST", body: request, signal });
 }
+
+export type PublishLogStatus = "dry_run" | "published" | "failed" | "blocked";
+
+export interface PublishLogItem {
+  id: string;
+  calendar_entry_id: string;
+  draft_id: string | null;
+  mode: string;
+  status: PublishLogStatus;
+  text: string;
+  external_id: string | null;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface PublishLogResponse {
+  items: PublishLogItem[];
+  total: number;
+}
+
+export interface PublishStatusResponse {
+  mode: string;
+  paused: boolean;
+  due_count: number;
+  attention_count: number;
+  live_available: boolean;
+  note: string;
+}
+
+export interface PublishRunResponse {
+  mode: string;
+  paused: boolean;
+  processed: number;
+  items: PublishLogItem[];
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || isString(value);
+}
+
+function isPublishLogItem(value: unknown): value is PublishLogItem {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.calendar_entry_id) &&
+    isNullableString(value.draft_id) &&
+    isString(value.mode) &&
+    (value.status === "dry_run" || value.status === "published" || value.status === "failed" || value.status === "blocked") &&
+    isString(value.text) &&
+    isNullableString(value.external_id) &&
+    isNullableString(value.reason) &&
+    isString(value.created_at)
+  );
+}
+
+export function isPublishLogResponse(value: unknown): value is PublishLogResponse {
+  return isRecord(value) && Array.isArray(value.items) && value.items.every(isPublishLogItem) && isNumber(value.total);
+}
+
+export function isPublishStatusResponse(value: unknown): value is PublishStatusResponse {
+  return (
+    isRecord(value) &&
+    isString(value.mode) &&
+    isBoolean(value.paused) &&
+    isNumber(value.due_count) &&
+    isNumber(value.attention_count) &&
+    isBoolean(value.live_available) &&
+    isString(value.note)
+  );
+}
+
+export function isPublishRunResponse(value: unknown): value is PublishRunResponse {
+  return (
+    isRecord(value) &&
+    isString(value.mode) &&
+    isBoolean(value.paused) &&
+    isNumber(value.processed) &&
+    Array.isArray(value.items) &&
+    value.items.every(isPublishLogItem)
+  );
+}
+
+export function getPublishingStatus(signal?: AbortSignal): Promise<PublishStatusResponse> {
+  return requestApiData("/api/publishing/status", isPublishStatusResponse, { signal });
+}
+
+export function getPublishingLog(signal?: AbortSignal): Promise<PublishLogResponse> {
+  return requestApiData("/api/publishing/log", isPublishLogResponse, { signal });
+}
+
+export function setPublishingPaused(paused: boolean): Promise<PublishStatusResponse> {
+  return requestApiData(`/api/publishing/${paused ? "pause" : "resume"}`, isPublishStatusResponse, { method: "POST" });
+}
+
+export function runPublishing(): Promise<PublishRunResponse> {
+  return requestApiData("/api/publishing/run", isPublishRunResponse, { method: "POST" });
+}

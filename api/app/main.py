@@ -34,6 +34,9 @@ from app.models import (
     OverviewResponse,
     PosterRenderRequest,
     PosterResponse,
+    PublishLogResponse,
+    PublishRunResponse,
+    PublishStatusResponse,
     SaveDraftRequest,
     ScheduleCreateRequest,
     ScheduleUpdateRequest,
@@ -62,6 +65,7 @@ from app.services.content_generator import (
 )
 from app.services.draft_repository import DraftRepository, DraftVersionConflict
 from app.services.poster_renderer import render_poster
+from app.services.publisher import LivePublishingUnavailable, PublishService
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -83,6 +87,10 @@ def _get_campaign_repository(request: Request) -> CampaignRepository:
 
 def _get_calendar_repository(request: Request) -> CalendarRepository:
     return request.app.state.calendar_repository
+
+
+def _get_publish_service(request: Request) -> PublishService:
+    return request.app.state.publish_service
 
 
 @router.get("/health", response_model=HealthResponse, tags=["system"])
@@ -393,6 +401,59 @@ def render_poster_endpoint(request: PosterRenderRequest) -> PosterResponse:
     return render_poster(request)
 
 
+@router.get("/api/publishing/status", response_model=PublishStatusResponse, tags=["publishing"])
+def publishing_status(
+    session: Session = Depends(get_session),
+    service: PublishService = Depends(_get_publish_service),
+) -> PublishStatusResponse:
+    """Current publishing mode, pause state and how many scheduled X posts are due."""
+    return service.status(session)
+
+
+@router.post("/api/publishing/pause", response_model=PublishStatusResponse, tags=["publishing"])
+def pause_publishing(
+    session: Session = Depends(get_session),
+    service: PublishService = Depends(_get_publish_service),
+) -> PublishStatusResponse:
+    """Emergency stop: nothing is processed until publishing is resumed."""
+    service.set_paused(session, True)
+    return service.status(session)
+
+
+@router.post("/api/publishing/resume", response_model=PublishStatusResponse, tags=["publishing"])
+def resume_publishing(
+    session: Session = Depends(get_session),
+    service: PublishService = Depends(_get_publish_service),
+) -> PublishStatusResponse:
+    service.set_paused(session, False)
+    return service.status(session)
+
+
+@router.post("/api/publishing/run", response_model=PublishRunResponse, tags=["publishing"])
+def run_publishing(
+    session: Session = Depends(get_session),
+    service: PublishService = Depends(_get_publish_service),
+) -> PublishRunResponse:
+    """Process scheduled X posts that are due. Dry run only: nothing is sent to X."""
+    try:
+        return service.run_due(session)
+    except LivePublishingUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="X_PUBLISH_MODE is set to live, which is not available yet. Set it to dry_run.",
+        ) from exc
+
+
+@router.get("/api/publishing/log", response_model=PublishLogResponse, tags=["publishing"])
+def publishing_log(
+    session: Session = Depends(get_session),
+    service: PublishService = Depends(_get_publish_service),
+) -> PublishLogResponse:
+    """Most recent publish attempts, newest first."""
+    items = service.log(session)
+    return PublishLogResponse(items=items, total=len(items))
+
+
 def _log_database_failure(context: str, error: Exception) -> None:
     original = getattr(error, "orig", error)
     driver_code = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
@@ -410,6 +471,7 @@ def create_app(
     content_generator: ContentGenerator | None = None,
     campaign_repository: CampaignRepository | None = None,
     calendar_repository: CalendarRepository | None = None,
+    publish_service: PublishService | None = None,
 ) -> FastAPI:
     """Create an app with an injectable session factory for isolated tests."""
     application = FastAPI(
@@ -425,6 +487,7 @@ def create_app(
     application.state.content_generator = content_generator or ContentGenerator()
     application.state.campaign_repository = campaign_repository or CampaignRepository()
     application.state.calendar_repository = calendar_repository or CalendarRepository()
+    application.state.publish_service = publish_service or PublishService()
     application.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],

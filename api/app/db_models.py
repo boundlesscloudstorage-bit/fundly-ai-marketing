@@ -1,6 +1,6 @@
 """SQLAlchemy persistence models."""
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, JSON, String, Text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, JSON, String, Text, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -78,3 +78,41 @@ class CalendarRecord(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="Scheduled")
     scheduled_for: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class AppSettingRecord(Base):
+    """Small key/value store for runtime switches such as the publishing pause."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200), nullable=False)
+
+
+class PublishLogRecord(Base):
+    """Audit trail of every publish attempt (dry run, live, failed or blocked)."""
+
+    __tablename__ = "publish_log"
+    __table_args__ = (
+        CheckConstraint("status IN ('dry_run', 'published', 'failed', 'blocked')", name="ck_publish_log_status"),
+        # A calendar entry can be marked published at most once, even if two workers race.
+        Index(
+            "uq_publish_log_entry_published",
+            "calendar_entry_id",
+            unique=True,
+            sqlite_where=text("status = 'published'"),
+            postgresql_where=text("status = 'published'"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    calendar_entry_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    draft_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    brand_id: Mapped[str] = mapped_column(String(80), nullable=False, default="fundly", index=True)
+    platform: Mapped[str] = mapped_column(String(20), nullable=False, default="x")
+    mode: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    external_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
