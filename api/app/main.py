@@ -91,7 +91,7 @@ from app.models import (
     MentionSendRequest,
     MentionSendResponse,
 )
-from app.models import DraftImageInfo, DraftImageUpload, PublishLogItem, PublishNowRequest, PublishReadyResponse, XConnectStartResponse, XConnectionStatus
+from app.models import DraftImageInfo, DraftImageUpload, PublishLogItem, PublishNowRequest, PublishReadyResponse, PublishScheduleResponse, XConnectStartResponse, XConnectionStatus
 from app.services.publisher import LiveNotArmed, LivePublishingUnavailable, PublishBlocked, PublishService
 from app.services.x_poster import build_live_poster_factory
 from app.services.x_connection import XConnectionError, XConnectionService
@@ -746,6 +746,15 @@ def run_publishing(
             status_code=409,
             detail="Scheduled live posting is off. Use Post now, or arm scheduled posting after your first live post.",
         ) from exc
+
+
+@router.get("/api/publishing/schedule", response_model=PublishScheduleResponse, tags=["publishing"])
+def publishing_schedule(
+    session: Session = Depends(get_session),
+    service: PublishService = Depends(_get_publish_service),
+) -> PublishScheduleResponse:
+    """Due times of scheduled X posts a run would act on (empty when paused or live posting is off)."""
+    return service.schedule(session)
 
 
 @router.get("/api/publishing/ready", response_model=PublishReadyResponse, tags=["publishing"])

@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.services import link_tracking
 from app.db_models import AppSettingRecord, CalendarRecord, DraftImageRecord, DraftRecord, PublishLogRecord
-from app.models import PublishLogItem, PublishReadyItem, PublishReadyResponse, PublishRunResponse, PublishStatusResponse, _reject_unsupported_claims
+from app.models import PublishLogItem, PublishReadyItem, PublishReadyResponse, PublishRunResponse, PublishScheduleResponse, PublishStatusResponse, _reject_unsupported_claims
 
 MAX_X_LENGTH = 280
 PAUSE_KEY = "publishing_paused"
@@ -222,6 +222,43 @@ class PublishService:
             live_armed=armed,
             note=note,
         )
+
+    def schedule(self, session: Session, now: datetime | None = None, limit: int = 50) -> PublishScheduleResponse:
+        """Due times of X posts a scheduled run would act on, oldest first.
+
+        Empty (and will_run False) when nothing could be sent: paused, live but not armed, or live
+        posting not set up. Posts that need attention are left out so they never cause a wake-up.
+        """
+        moment = now or datetime.now(timezone.utc)
+        mode = configured_mode()
+        live_ready = mode == "live" and self._live_factory is not None
+        with session.begin():
+            if self.is_paused(session):
+                return PublishScheduleResponse(will_run=False, due_times=[])
+            if mode == "live" and not (live_ready and self.is_armed(session)):
+                return PublishScheduleResponse(will_run=False, due_times=[])
+            done = {"published", "dry_run"} if mode == "dry_run" else {"published", "failed"}
+            candidates = session.scalars(
+                select(CalendarRecord)
+                .where(CalendarRecord.channel == "X", CalendarRecord.draft_id.is_not(None))
+                .order_by(CalendarRecord.scheduled_for.asc(), CalendarRecord.id)
+            ).all()
+            finished = set(
+                session.scalars(
+                    select(PublishLogRecord.calendar_entry_id).where(
+                        PublishLogRecord.calendar_entry_id.in_([entry.id for entry in candidates]),
+                        PublishLogRecord.status.in_(done),
+                    )
+                ).all()
+            ) if candidates else set()
+            times: list[str] = []
+            for entry in candidates:
+                if entry.id in finished or self._evaluate(session, entry)[1] is not None:
+                    continue
+                times.append(_aware(entry.scheduled_for).isoformat())
+                if len(times) >= limit:
+                    break
+        return PublishScheduleResponse(will_run=bool(times), due_times=times)
 
     def ready(self, session: Session, limit: int = 20) -> PublishReadyResponse:
         """Scheduled X entries that could be posted by hand right now (due or not), oldest first."""
