@@ -811,3 +811,51 @@ export function refreshAnalytics(): Promise<{ updated: number; missing: number; 
     { method: "POST" },
   );
 }
+
+
+export type FundlySourceStatus = {
+  enabled: boolean;
+  facts: number;
+  skipped: number;
+  error: string;
+  refreshed_at: number | null;
+};
+
+export type FundlyKnowledgeStatus = {
+  file: FundlySourceStatus;
+  api: FundlySourceStatus;
+  file_path: string;
+  total_facts: number;
+  facts: { section: string; text: string }[];
+};
+
+function isFundlySourceStatus(value: unknown): value is FundlySourceStatus {
+  return (
+    isRecord(value) &&
+    isBoolean(value.enabled) &&
+    isNumber(value.facts) &&
+    isNumber(value.skipped) &&
+    isString(value.error) &&
+    (value.refreshed_at === null || isNumber(value.refreshed_at))
+  );
+}
+
+export function isFundlyKnowledgeStatus(value: unknown): value is FundlyKnowledgeStatus {
+  return (
+    isRecord(value) &&
+    isFundlySourceStatus(value.file) &&
+    isFundlySourceStatus(value.api) &&
+    isString(value.file_path) &&
+    isNumber(value.total_facts) &&
+    Array.isArray(value.facts) &&
+    value.facts.every((fact) => isRecord(fact) && isString(fact.section) && isString(fact.text))
+  );
+}
+
+export function getFundlyKnowledge(signal?: AbortSignal): Promise<FundlyKnowledgeStatus> {
+  return requestApiData("/api/fundly/knowledge", isFundlyKnowledgeStatus, { signal });
+}
+
+export function refreshFundlyKnowledge(): Promise<FundlyKnowledgeStatus> {
+  return requestApiData("/api/fundly/knowledge/refresh", isFundlyKnowledgeStatus, { method: "POST" });
+}

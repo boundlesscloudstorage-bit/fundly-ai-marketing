@@ -1,0 +1,8 @@
+.fundly-facts-panel{margin-top:18px;display:grid;gap:12px}
+.fundly-sources{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:11px;color:#777285}
+.fundly-sources strong{color:#343246;margin-right:6px}
+.fundly-fact-groups{display:grid;gap:10px}
+.fundly-fact-groups ul{margin:4px 0 0;padding-left:18px;font-size:11px;color:#555064;display:grid;gap:3px}
+:root[data-theme="dark"] .fundly-sources{color:#aaa6bb}
+:root[data-theme="dark"] .fundly-sources strong{color:#f1eff8}
+:root[data-theme="dark"] .fundly-fact-groups ul{color:#c9c5d8}

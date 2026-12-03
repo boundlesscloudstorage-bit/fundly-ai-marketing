@@ -84,3 +84,29 @@ def load_x_settings(env_file: Path | None = None) -> XSettings:
         redirect_uri=pick("X_REDIRECT_URI") or DEFAULT_X_REDIRECT_URI,
         web_origin=pick("WEB_ORIGIN") or DEFAULT_WEB_ORIGIN,
     )
+
+
+DEFAULT_FUNDLY_FACTS_FILE = API_DIR / "fundly_facts.md"
+
+
+@dataclass(frozen=True)
+class FundlySettings:
+    """Where approved Fundly facts come from. Both sources are optional."""
+
+    facts_file: Path = DEFAULT_FUNDLY_FACTS_FILE
+    api_url: str = ""
+    api_key: str = field(default="", repr=False)
+
+
+def load_fundly_settings(env_file: Path | None = None) -> FundlySettings:
+    """Read Fundly fact sources from process env first, then the backend env file."""
+    file_values = dotenv_values(env_file or API_ENV_FILE)
+
+    def pick(name: str) -> str:
+        return _first_nonblank(os.getenv(name), file_values.get(name))
+
+    configured = pick("FUNDLY_FACTS_FILE")
+    facts_file = Path(configured).expanduser() if configured else DEFAULT_FUNDLY_FACTS_FILE
+    if not facts_file.is_absolute():
+        facts_file = API_DIR / facts_file
+    return FundlySettings(facts_file=facts_file, api_url=pick("FUNDLY_API_URL"), api_key=pick("FUNDLY_API_KEY"))

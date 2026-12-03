@@ -67,7 +67,14 @@ from app.services.content_generator import (
 from app.services.draft_repository import DraftInUse, DraftRepository, DraftVersionConflict
 from app.services.poster_renderer import render_poster
 from app.config import load_x_settings
-from app.models import AnalyticsRefreshResponse, AnalyticsSummaryResponse
+from app.models import (
+    AnalyticsRefreshResponse,
+    AnalyticsSummaryResponse,
+    FundlyFactItem,
+    FundlyKnowledgeStatus,
+    FundlySourceStatus,
+)
+from app.services.fundly_knowledge import FundlyKnowledge
 from app.services.analytics import AnalyticsError, AnalyticsService
 from app.services.mentions import MentionError, MentionsService
 from app.services.draft_images import DraftImageService, ImageRejected
@@ -475,6 +482,44 @@ def render_poster_endpoint(request: PosterRenderRequest) -> PosterResponse:
     return render_poster(request)
 
 
+def _get_knowledge(http_request: Request) -> FundlyKnowledge:
+    return http_request.app.state.fundly_knowledge
+
+
+def _fundly_status_response(knowledge_status, facts) -> FundlyKnowledgeStatus:
+    def source(state) -> FundlySourceStatus:
+        return FundlySourceStatus(
+            enabled=state.enabled, facts=state.facts, skipped=state.skipped, error=state.error,
+            refreshed_at=state.refreshed_at,
+        )
+
+    return FundlyKnowledgeStatus(
+        file=source(knowledge_status.file),
+        api=source(knowledge_status.api),
+        file_path=knowledge_status.file_path,
+        total_facts=len(facts),
+        facts=[FundlyFactItem(section=f.section, text=f.text) for f in facts],
+    )
+
+
+@router.get("/api/fundly/knowledge", response_model=FundlyKnowledgeStatus, tags=["fundly"])
+async def fundly_knowledge_status(
+    knowledge: FundlyKnowledge = Depends(_get_knowledge),
+) -> FundlyKnowledgeStatus:
+    """The approved Fundly facts the writer is using, and the health of each source."""
+    status = await knowledge.status()
+    return _fundly_status_response(status, await knowledge.facts())
+
+
+@router.post("/api/fundly/knowledge/refresh", response_model=FundlyKnowledgeStatus, tags=["fundly"])
+async def fundly_knowledge_refresh(
+    knowledge: FundlyKnowledge = Depends(_get_knowledge),
+) -> FundlyKnowledgeStatus:
+    """Re-read the facts file and re-fetch the Fundly API now, ignoring the cache."""
+    status = await knowledge.status(refresh=True)
+    return _fundly_status_response(status, await knowledge.facts())
+
+
 @router.get("/api/x/status", response_model=XConnectionStatus, tags=["x"])
 def x_status(
     session: Session = Depends(get_session),
@@ -774,6 +819,7 @@ def create_app(
     x_service: XConnectionService | None = None,
     mentions_service: MentionsService | None = None,
     analytics_service: AnalyticsService | None = None,
+    knowledge: FundlyKnowledge | None = None,
 ) -> FastAPI:
     """Create an app with an injectable session factory for isolated tests."""
     application = FastAPI(
@@ -786,7 +832,10 @@ def create_app(
     )
     application.state.session_factory = session_factory or SessionFactory
     application.state.draft_repository = repository or DraftRepository()
-    application.state.content_generator = content_generator or ContentGenerator()
+    application.state.fundly_knowledge = knowledge or FundlyKnowledge()
+    application.state.content_generator = content_generator or ContentGenerator(
+        knowledge=application.state.fundly_knowledge
+    )
     application.state.campaign_repository = campaign_repository or CampaignRepository()
     application.state.calendar_repository = calendar_repository or CalendarRepository()
     application.state.image_service = DraftImageService()

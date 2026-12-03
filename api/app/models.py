@@ -546,3 +546,24 @@ class AnalyticsRefreshResponse(StrictModel):
     updated: int = Field(ge=0)
     missing: int = Field(ge=0)
     message: str
+
+
+class FundlySourceStatus(StrictModel):
+    enabled: bool
+    facts: int
+    skipped: int
+    error: str
+    refreshed_at: float | None = None
+
+
+class FundlyFactItem(StrictModel):
+    section: str
+    text: str
+
+
+class FundlyKnowledgeStatus(StrictModel):
+    file: FundlySourceStatus
+    api: FundlySourceStatus
+    file_path: str
+    total_facts: int
+    facts: list[FundlyFactItem]

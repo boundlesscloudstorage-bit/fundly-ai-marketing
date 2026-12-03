@@ -30,6 +30,7 @@ import PublishingPanel from "@/components/publishing-panel";
 import AnalyticsPanel from "@/components/analytics-panel";
 import MentionsPanel from "@/components/mentions-panel";
 import XConnectionPanel from "@/components/x-connection-panel";
+import FundlyFactsPanel from "@/components/fundly-facts-panel";
 import { OPERATOR_NAME, OPERATOR_ROLE, formatLongDate, greetingForHour, operatorInitials } from "@/lib/operator";
 
 function Mark({ small = false }: { small?: boolean }) {
@@ -451,6 +452,7 @@ export default function Home() {
           <PublishingPanel />
           <MentionsPanel />
           <AnalyticsPanel />
+          <FundlyFactsPanel />
 
           <section className="studio-section" id="studio">
             <div className="studio-intro"><div><div className="eyebrow"><span className="eyebrow-star">✦</span> YOUR CREATIVE CORNER</div><h2>Content studio</h2><p>Create a demo draft, refine it, and keep it in your workspace.</p></div></div>
