@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { onRequest } from "../functions/api/[[path]].js";
+import { proxyToApi as onRequest } from "../worker/proxy.js";
+import worker from "../worker/index.js";
+import { onRequest as pagesRoute } from "../functions/api/[[path]].js";
 
 const env = { API_ORIGIN: "https://api.example.com/", API_ACCESS_KEY: "secret-key" };
 
@@ -60,4 +62,26 @@ test("an unreachable API becomes a friendly 502", async () => {
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("the Worker sends /api/* to the proxy and everything else to the static files", async () => {
+  const original = globalThis.fetch;
+  const assetCalls = [];
+  const assets = { fetch: async (request) => (assetCalls.push(new URL(request.url).pathname), new Response("page")) };
+  let proxied;
+  globalThis.fetch = async (url) => ((proxied = String(url)), new Response("{}"));
+  try {
+    const page = await worker.fetch(new Request("https://dash.example.com/"), { ...env, ASSETS: assets });
+    assert.equal(await page.text(), "page");
+    assert.deepEqual(assetCalls, ["/"]);
+    await worker.fetch(new Request("https://dash.example.com/api/drafts"), { ...env, ASSETS: assets });
+    assert.equal(proxied, "https://api.example.com/api/drafts");
+    assert.deepEqual(assetCalls, ["/"]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("the Pages route is the same proxy", () => {
+  assert.equal(pagesRoute, onRequest);
 });

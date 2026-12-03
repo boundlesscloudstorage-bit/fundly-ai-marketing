@@ -1,6 +1,6 @@
 # Hosting the Fundly AI Marketing Agent (free setup)
 
-Pieces: **Supabase** (database) · **Render Free** (API) · **Cloudflare Pages** (dashboard) · **Cloudflare Access** (login) · **Cloudflare Cron Worker** (scheduler).
+Pieces: **Supabase** (database) · **Render Free** (API) · **Cloudflare Workers** (dashboard) · **Cloudflare Access** (login) · **Cloudflare Cron Worker** (scheduler).
 Keep every key, token and connection string out of chat and out of git: type them only into the provider's settings page or `api/.env`.
 
 Free-plan behaviour to expect: Render sleeps after ~15 idle minutes and takes about a minute to wake. A free Supabase project is paused after about a week with too little database activity (a few requests a day is usually enough); the scheduler's 10-minute run touches the database, which should keep it active. If it is ever paused, restore it from the Supabase dashboard; the data is kept.
@@ -31,14 +31,15 @@ Free-plan behaviour to expect: Render sleeps after ~15 idle minutes and takes ab
 4. Set `X_REDIRECT_URI` to `https://<name>.onrender.com/api/x/callback`, and add the same address to your app's callback URLs in the X developer console.
 5. `X_PUBLISH_MODE` starts as `dry_run`. Change it to `live` in Render only when everything below works.
 
-## 3. Cloudflare Pages (dashboard)
-1. **Workers & Pages > Create > Pages > Connect to Git**, pick the repo.
-2. Root directory `web`, build command `npm run build:pages`, output directory `out`.
-3. Add **Secrets** (Settings > Variables): `API_ORIGIN` = the Render address, `API_ACCESS_KEY` = the key from step 2.3.
-4. Back on Render set `WEB_ORIGIN` and `CORS_ORIGINS` to the Pages address (`https://<project>.pages.dev` or your own domain).
+## 3. Cloudflare Workers (dashboard)
+Cloudflare now deploys sites as Workers with static files. `web/wrangler.toml` serves the built dashboard (`web/out`) and runs `web/worker/index.js` only for `/api/*`, which forwards to Render with the secret key added on the server.
+1. **Workers & Pages > Create application > From Git repository**. Connect GitHub as `boundlesscloudstorage-bit` for `fundly-ai-marketing` only, then pick the repo.
+2. Project name `fundly-dashboard` (it must match `name` in `web/wrangler.toml`). Under advanced settings set **Root directory** `web`. Build command `npm run build:pages`, deploy command `npx wrangler deploy`. Deploy.
+3. When it finishes, open the Worker > **Settings > Variables and Secrets** and add two **Secrets**: `API_ORIGIN` = the Render address, `API_ACCESS_KEY` = the key from step 2.3. Deploy again if asked.
+4. The dashboard address is `https://fundly-dashboard.<your-subdomain>.workers.dev`. Back on Render set `WEB_ORIGIN` and `CORS_ORIGINS` to it.
 
 ## 4. Login with Cloudflare Access (do this before sharing the link)
-**Zero Trust > Access > Applications > Add > Self-hosted.** Add the Pages hostname (and the `*.pages.dev` preview hostnames), and allow only your own email. Without this step anyone with the link could use the dashboard.
+In the Worker's **Settings > Domains & Routes**, turn on **Cloudflare Access** for the `workers.dev` address (or use **Zero Trust > Access > Applications > Self-hosted** for the hostname), and allow only your own email. Without this step anyone with the link could use the dashboard.
 
 ## 5. Scheduler
 ```powershell
