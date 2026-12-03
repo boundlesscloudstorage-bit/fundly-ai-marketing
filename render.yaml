@@ -15,7 +15,7 @@ services:
       - key: X_PUBLISH_MODE
         value: dry_run               # change to live in Render only when you are ready
       - key: DATABASE_URL
-        sync: false                  # Neon pooled connection string
+        sync: false                  # Supabase SESSION POOLER connection string
       - key: GEMINI_API_KEY
         sync: false
       - key: X_CLIENT_ID

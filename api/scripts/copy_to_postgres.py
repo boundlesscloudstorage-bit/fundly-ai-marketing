@@ -1,7 +1,7 @@
-"""One-time copy of a local SQLite database into an empty Postgres (Neon) database.
+"""One-time copy of a local SQLite database into an empty Postgres (Supabase, Neon, ...) database.
 
 Usage (PowerShell, from the api folder, venv active):
-    $env:TARGET_DATABASE_URL = "<Neon connection string>"   # never paste this into chat
+    $env:TARGET_DATABASE_URL = "<Postgres connection string>"   # never paste this into chat
     alembic upgrade head                                     # run once against the target first:
                                                              #   $env:DATABASE_URL = $env:TARGET_DATABASE_URL
     python -m scripts.copy_to_postgres --source sqlite:///./fundly.db
@@ -94,7 +94,7 @@ def main() -> int:
     args = parser.parse_args()
     target_url = os.getenv("TARGET_DATABASE_URL", "").strip()
     if not target_url:
-        print("Set TARGET_DATABASE_URL to the Neon connection string first.", file=sys.stderr)
+        print("Set TARGET_DATABASE_URL to the Postgres connection string first.", file=sys.stderr)
         return 2
     try:
         copy_database(create_database_engine(args.source), create_database_engine(_normalise(target_url)))
