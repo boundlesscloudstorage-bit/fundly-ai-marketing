@@ -325,6 +325,7 @@ class PublishStatusResponse(StrictModel):
     due_count: int = Field(ge=0)
     attention_count: int = Field(default=0, ge=0)
     live_available: bool = False
+    live_armed: bool = False
     note: str
 
 
@@ -439,3 +440,32 @@ class XConnectionStatus(StrictModel):
 
 class XConnectStartResponse(StrictModel):
     authorize_url: str
+
+
+class PublishNowRequest(StrictModel):
+    calendar_entry_id: str = Field(min_length=1, max_length=36)
+    confirm: Literal[True]
+
+
+class PublishReadyItem(StrictModel):
+    calendar_entry_id: str
+    draft_id: str
+    text: str
+    scheduled_for: str
+    has_image: bool = False
+
+
+class PublishReadyResponse(StrictModel):
+    items: list[PublishReadyItem]
+
+
+class DraftImageUpload(StrictModel):
+    data_base64: str = Field(min_length=8, max_length=8_000_000)
+    alt_text: str = Field(default="", max_length=1000)
+
+
+class DraftImageInfo(StrictModel):
+    has_image: bool
+    content_type: str | None = None
+    size_bytes: int = 0
+    alt_text: str = ""

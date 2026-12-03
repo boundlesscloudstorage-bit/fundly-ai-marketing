@@ -1,6 +1,6 @@
 """SQLAlchemy persistence models."""
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, JSON, String, Text, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, JSON, LargeBinary, String, Text, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -144,3 +144,16 @@ class XOAuthStateRecord(Base):
     brand_id: Mapped[str] = mapped_column(String(80), nullable=False)
     code_verifier: Mapped[str] = mapped_column(String(128), nullable=False)
     created_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class DraftImageRecord(Base):
+    """The poster image attached to a draft (at most one), posted with it to X."""
+
+    __tablename__ = "draft_images"
+    __table_args__ = (CheckConstraint("content_type IN ('image/png', 'image/jpeg')", name="ck_draft_images_type"),)
+
+    draft_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    content_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    alt_text: Mapped[str] = mapped_column(String(1000), nullable=False, default="")
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False)

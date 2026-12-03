@@ -28,3 +28,11 @@
 :root[data-theme="dark"] .publishing-note,:root[data-theme="dark"] .publish-log-text,:root[data-theme="dark"] .publishing-due{color:#aaa6bb}
 :root[data-theme="dark"] .publish-log-item,:root[data-theme="dark"] .publishing-log{border-color:#38334a}
 :root[data-theme="dark"] .publishing-attention strong{color:#f0c58a}
+.publishing-ready{display:grid;gap:8px;border-top:1px solid #efedf3;padding-top:12px}
+.publishing-confirm{margin-right:auto;font-size:10px;font-weight:650;color:#a2631a}
+.publish-badge.mode.live{background:#fbeceb;color:#a54842}
+:root[data-theme="dark"] .publishing-ready{border-color:#38334a}
+:root[data-theme="dark"] .publishing-confirm{color:#f0c58a}
+:root[data-theme="dark"] .publish-badge.mode.live{background:#3a272b;color:#f0aaa5}
+.publish-ready-image{display:block;margin-top:8px;max-width:100%;max-height:220px;border-radius:8px;border:1px solid #efedf3}
+:root[data-theme="dark"] .publish-ready-image{border-color:#38334a}

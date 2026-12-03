@@ -5,3 +5,4 @@
 .saved-draft-actions .poster-action{margin-right:auto}
 @media(max-width:900px){.poster-layout{grid-template-columns:1fr}}
 :root[data-theme="dark"] .poster-image{border-color:#38334a}
+.poster-attached-preview{display:block;margin-top:8px;max-width:100%;max-height:160px;border-radius:8px}

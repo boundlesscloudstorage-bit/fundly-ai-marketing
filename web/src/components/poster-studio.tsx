@@ -2,7 +2,12 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  attachDraftImage,
+  draftImageUrl,
+  getDraftImageInfo,
+  removeDraftImage,
   renderPoster,
+  type DraftImageInfo,
   type PosterFormat,
   type PosterResponse,
   type PosterTemplate,
@@ -13,6 +18,7 @@ export interface PosterSeed {
   id: number;
   headline: string;
   body?: string;
+  draftId?: string;
 }
 
 const templates: [PosterTemplate, string][] = [
@@ -80,7 +86,13 @@ async function svgToPngBlob(poster: PosterResponse): Promise<Blob> {
   }
 }
 
-export default function PosterStudio({ seed }: { seed: PosterSeed | null }) {
+export default function PosterStudio({
+  seed,
+  onPosterChange,
+}: {
+  seed: PosterSeed | null;
+  onPosterChange?: (draftId: string, attached: boolean) => void;
+}) {
   const [template, setTemplate] = useState<PosterTemplate>("quote");
   const [format, setFormat] = useState<PosterFormat>("landscape");
   const [theme, setTheme] = useState<PosterTheme>("violet");
@@ -91,7 +103,16 @@ export default function PosterStudio({ seed }: { seed: PosterSeed | null }) {
   const [rendering, setRendering] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
+  const [attaching, setAttaching] = useState(false);
+  const [attached, setAttached] = useState<DraftImageInfo | null>(null);
+  const [imageVersion, setImageVersion] = useState(0);
+  const [notice, setNotice] = useState("");
   const sectionRef = useRef<HTMLElement | null>(null);
+  const posterChangeRef = useRef(onPosterChange);
+  useEffect(() => {
+    posterChangeRef.current = onPosterChange;
+  });
+  const draftId = seed?.draftId;
 
   useEffect(() => {
     if (!seed) return;
@@ -99,6 +120,16 @@ export default function PosterStudio({ seed }: { seed: PosterSeed | null }) {
     setBody(seed.body ?? "");
     setPoster(null);
     setError("");
+    setNotice("");
+    setAttached(null);
+    if (seed.draftId) {
+      getDraftImageInfo(seed.draftId)
+        .then((info) => {
+          setAttached(info.has_image ? info : null);
+          posterChangeRef.current?.(seed.draftId as string, info.has_image);
+        })
+        .catch(() => undefined);
+    }
     sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [seed]);
 
@@ -128,6 +159,45 @@ export default function PosterStudio({ seed }: { seed: PosterSeed | null }) {
   function downloadSvg() {
     if (!poster) return;
     triggerDownload(new Blob([poster.svg], { type: "image/svg+xml;charset=utf-8" }), `fundly-${poster.template}-${poster.format}.svg`);
+  }
+
+  async function attachToDraft() {
+    if (!poster || !draftId) return;
+    setAttaching(true);
+    setError("");
+    setNotice("");
+    try {
+      const blob = await svgToPngBlob(poster);
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const info = await attachDraftImage(draftId, btoa(binary), poster.alt_text);
+      setAttached(info);
+      onPosterChange?.(draftId, true);
+      setImageVersion((version) => version + 1);
+      setNotice("Poster attached. Your next steps are just below.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setAttaching(false);
+    }
+  }
+
+  async function detachFromDraft() {
+    if (!draftId) return;
+    setAttaching(true);
+    setError("");
+    setNotice("");
+    try {
+      await removeDraftImage(draftId);
+      setAttached(null);
+      onPosterChange?.(draftId, false);
+      setNotice("Poster removed from the draft.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setAttaching(false);
+    }
   }
 
   async function downloadPng() {
@@ -178,7 +248,18 @@ export default function PosterStudio({ seed }: { seed: PosterSeed | null }) {
                 <button className="secondary-action" type="button" onClick={downloadSvg}>Download SVG</button>
                 <button className="workflow-button compact" type="button" disabled={exporting} onClick={downloadPng}>{exporting ? "Preparing PNG…" : "Download PNG"}</button>
               </div>
-              <span className="field-help">{poster.width}×{poster.height}px. Nothing is posted; attach the downloaded file to a draft yourself.</span>
+              {draftId && (
+                <div className="poster-actions">
+                  {attached && <button className="secondary-action" type="button" disabled={attaching} onClick={detachFromDraft}>Remove from draft</button>}
+                  <button className="workflow-button compact" type="button" disabled={attaching} onClick={attachToDraft}>{attaching ? "Attaching…" : attached ? "Replace attached poster" : "Attach to draft"}</button>
+                </div>
+              )}
+              {notice && <div className="workflow-success" role="status">{notice}</div>}
+              {attached && draftId && (
+                // eslint-disable-next-line @next/next/no-img-element -- stored poster preview from the API
+                <img className="poster-attached-preview" src={draftImageUrl(draftId, imageVersion)} alt={attached.alt_text || "Attached poster"} />
+              )}
+              <span className="field-help">{poster.width}×{poster.height}px. {draftId ? "Attaching saves the poster with this draft; nothing is posted until you post it." : "Nothing is posted. Use Make poster on a saved draft to attach it."}</span>
             </>
           ) : (
             <div className="workflow-empty"><span>▦</span><strong>Your poster preview appears here</strong><p>Write a headline, or use “Make poster” on a saved draft.</p></div>

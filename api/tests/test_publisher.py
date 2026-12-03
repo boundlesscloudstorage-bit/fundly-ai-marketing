@@ -39,6 +39,10 @@ class ExplodingPoster:
 
 class PublisherBase(unittest.TestCase):
     def setUp(self) -> None:
+        # Never inherit X_PUBLISH_MODE from a developer's real api/.env.
+        env = mock.patch.dict(os.environ, {"X_PUBLISH_MODE": "dry_run"})
+        env.start()
+        self.addCleanup(env.stop)
         self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
         config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
         config.attributes["database_url"] = "sqlite://"
@@ -198,10 +202,11 @@ class PublishApiTests(PublisherBase):
 
     def test_live_mode_is_refused_and_posts_nothing(self) -> None:
         self.add_entry(when=datetime.now(timezone.utc) - timedelta(minutes=1))
-        client = TestClient(create_app(self.session_factory))  # default service resolves mode from the environment
+        # A service without a live poster (nothing set up) must refuse live mode outright.
+        client = TestClient(create_app(self.session_factory, publish_service=PublishService()))
         with mock.patch.dict(os.environ, {"X_PUBLISH_MODE": "live"}):
             self.assertEqual(client.post("/api/publishing/run").status_code, 503)
-            self.assertIn("not available", client.get("/api/publishing/status").json()["note"])
+            self.assertIn("not set up", client.get("/api/publishing/status").json()["note"])
         client.close()
         self.assertEqual(self.log_rows(), [])
 

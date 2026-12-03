@@ -2,11 +2,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  draftImageUrl,
   getPublishingLog,
+  getPublishingReady,
   getPublishingStatus,
+  postEntryNow,
   runPublishing,
   setPublishingPaused,
+  setScheduledPostingArmed,
   type PublishLogItem,
+  type PublishReadyItem,
   type PublishLogStatus,
   type PublishStatusResponse,
 } from "@/lib/api";
@@ -25,6 +30,9 @@ function errorMessage(error: unknown) {
 export default function PublishingPanel() {
   const [status, setStatus] = useState<PublishStatusResponse | null>(null);
   const [log, setLog] = useState<PublishLogItem[]>([]);
+  const [ready, setReady] = useState<PublishReadyItem[]>([]);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirmingArm, setConfirmingArm] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -32,9 +40,14 @@ export default function PublishingPanel() {
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      const [nextStatus, nextLog] = await Promise.all([getPublishingStatus(signal), getPublishingLog(signal)]);
+      const [nextStatus, nextLog, nextReady] = await Promise.all([
+        getPublishingStatus(signal),
+        getPublishingLog(signal),
+        getPublishingReady(signal),
+      ]);
       setStatus(nextStatus);
       setLog(nextLog.items);
+      setReady(nextReady.items);
       setError("");
     } catch (caught) {
       if (signal?.aborted) return;
@@ -57,6 +70,40 @@ export default function PublishingPanel() {
     setMessage("");
     try {
       setStatus(await setPublishingPaused(!status.paused));
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function postNow(entryId: string) {
+    if (!status) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setConfirming(null);
+    try {
+      const item = await postEntryNow(entryId);
+      if (item.status === "failed") setError(item.reason || "X did not accept the post.");
+      else setMessage(status.mode === "live" ? "Posted to X." : "Recorded as a dry run. Nothing was sent to X.");
+      await load();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleArmed() {
+    if (!status) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setConfirmingArm(false);
+    try {
+      setStatus(await setScheduledPostingArmed(!status.live_armed));
+      setMessage(status.live_armed ? "Scheduled posting is off." : "Scheduled posting is on. Due posts will be published to X.");
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -94,7 +141,8 @@ export default function PublishingPanel() {
         </div>
         {status && (
           <div className="publishing-badges">
-            <span className="publish-badge mode">{status.mode === "dry_run" ? "DRY RUN" : status.mode.toUpperCase()}</span>
+            <span className={`publish-badge mode${status.mode === "live" ? " live" : ""}`}>{status.mode === "dry_run" ? "DRY RUN" : status.mode.toUpperCase()}</span>
+            {status.mode === "live" && <span className={`publish-badge ${status.live_armed ? "status-published" : "paused"}`}>{status.live_armed ? "SCHEDULED ON" : "SCHEDULED OFF"}</span>}
             {status.paused && <span className="publish-badge paused">PAUSED</span>}
           </div>
         )}
@@ -112,9 +160,54 @@ export default function PublishingPanel() {
             <button className="secondary-action" type="button" disabled={busy} onClick={togglePause}>
               {status.paused ? "Resume publishing" : "Pause publishing"}
             </button>
-            <button className="workflow-button compact" type="button" disabled={busy || status.paused} onClick={runNow}>
-              {busy ? "Working…" : "Run due posts (dry run)"}
+            <button className="workflow-button compact" type="button" disabled={busy || status.paused || (status.mode === "live" && !status.live_armed)} onClick={runNow}>
+              {busy ? "Working…" : status.mode === "live" ? "Run due posts" : "Run due posts (dry run)"}
             </button>
+          </div>
+          {status.mode === "live" && status.live_available && (
+            <div className="publishing-actions">
+              {confirmingArm ? (
+                <>
+                  <span className="publishing-confirm">Turn on scheduled posting? Due approved posts will be published to X automatically.</span>
+                  <button className="workflow-button compact" type="button" disabled={busy} onClick={toggleArmed}>Yes, turn on</button>
+                  <button className="secondary-action" type="button" onClick={() => setConfirmingArm(false)}>Cancel</button>
+                </>
+              ) : (
+                <button className="secondary-action" type="button" disabled={busy} onClick={() => (status.live_armed ? void toggleArmed() : setConfirmingArm(true))}>
+                  {status.live_armed ? "Turn off scheduled posting" : "Allow scheduled posting"}
+                </button>
+              )}
+            </div>
+          )}
+          <div className="publishing-ready">
+            <div className="publishing-log-title">Ready to post</div>
+            {ready.length === 0 && <p className="publishing-note">No approved X posts are scheduled. Approve a draft and schedule it on the calendar.</p>}
+            {ready.map((item) => (
+              <article className="publish-log-item" key={item.calendar_entry_id}>
+                <div className="publish-log-top">
+                  <span className="publish-badge">SCHEDULED</span>
+                  <time dateTime={item.scheduled_for}>{new Date(item.scheduled_for).toLocaleString()}</time>
+                </div>
+                <p className="publish-log-text">{item.text}</p>
+                {item.has_image ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- stored poster preview from the API
+                  <img className="publish-ready-image" src={draftImageUrl(item.draft_id)} alt="Poster that will be posted with this text" />
+                ) : (
+                  <p className="publishing-note">No poster attached. This will post as text only.</p>
+                )}
+                {confirming === item.calendar_entry_id ? (
+                  <div className="publishing-actions">
+                    <span className="publishing-confirm">{status.mode === "live" ? "Post this to X now? It will be public." : "Record this as a dry run?"}</span>
+                    <button className="workflow-button compact" type="button" disabled={busy || status.paused} onClick={() => void postNow(item.calendar_entry_id)}>{status.mode === "live" ? "Yes, post it" : "Yes, record"}</button>
+                    <button className="secondary-action" type="button" onClick={() => setConfirming(null)}>Cancel</button>
+                  </div>
+                ) : (
+                  <div className="publishing-actions">
+                    <button className="secondary-action" type="button" disabled={busy || status.paused} onClick={() => setConfirming(item.calendar_entry_id)}>{status.mode === "live" ? "Post now" : "Test post now"}</button>
+                  </div>
+                )}
+              </article>
+            ))}
           </div>
         </>
       )}

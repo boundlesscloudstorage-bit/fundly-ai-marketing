@@ -474,6 +474,7 @@ export interface PublishStatusResponse {
   due_count: number;
   attention_count: number;
   live_available: boolean;
+  live_armed: boolean;
   note: string;
 }
 
@@ -515,6 +516,7 @@ export function isPublishStatusResponse(value: unknown): value is PublishStatusR
     isNumber(value.due_count) &&
     isNumber(value.attention_count) &&
     isBoolean(value.live_available) &&
+    isBoolean(value.live_armed) &&
     isString(value.note)
   );
 }
@@ -582,4 +584,79 @@ export async function startXConnect(): Promise<string> {
 
 export function disconnectX(): Promise<XConnectionStatus> {
   return requestApiData("/api/x/disconnect", isXConnectionStatus, { method: "POST" });
+}
+
+export interface PublishReadyItem {
+  calendar_entry_id: string;
+  draft_id: string;
+  text: string;
+  scheduled_for: string;
+  has_image: boolean;
+}
+
+export function isPublishReadyResponse(value: unknown): value is { items: PublishReadyItem[] } {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.items) &&
+    value.items.every(
+      (item) =>
+        isRecord(item) &&
+        isString(item.calendar_entry_id) &&
+        isString(item.draft_id) &&
+        isString(item.text) &&
+        isString(item.scheduled_for) &&
+        isBoolean(item.has_image),
+    )
+  );
+}
+
+export function getPublishingReady(signal?: AbortSignal): Promise<{ items: PublishReadyItem[] }> {
+  return requestApiData("/api/publishing/ready", isPublishReadyResponse, { signal });
+}
+
+export function postEntryNow(calendarEntryId: string): Promise<PublishLogItem> {
+  return requestApiData("/api/publishing/post-now", isPublishLogItem, {
+    method: "POST",
+    body: { calendar_entry_id: calendarEntryId, confirm: true },
+  });
+}
+
+export function setScheduledPostingArmed(armed: boolean): Promise<PublishStatusResponse> {
+  return requestApiData(`/api/publishing/${armed ? "arm" : "disarm"}`, isPublishStatusResponse, { method: "POST" });
+}
+
+export interface DraftImageInfo {
+  has_image: boolean;
+  content_type: string | null;
+  size_bytes: number;
+  alt_text: string;
+}
+
+export function isDraftImageInfo(value: unknown): value is DraftImageInfo {
+  return (
+    isRecord(value) &&
+    isBoolean(value.has_image) &&
+    (value.content_type === null || isString(value.content_type)) &&
+    isNumber(value.size_bytes) &&
+    isString(value.alt_text)
+  );
+}
+
+export function draftImageUrl(draftId: string, cacheKey?: string | number): string {
+  return `${API_BASE_URL}/api/drafts/${encodeURIComponent(draftId)}/image${cacheKey === undefined ? "" : `?v=${cacheKey}`}`;
+}
+
+export function getDraftImageInfo(draftId: string, signal?: AbortSignal): Promise<DraftImageInfo> {
+  return requestApiData(`/api/drafts/${encodeURIComponent(draftId)}/image/info`, isDraftImageInfo, { signal });
+}
+
+export function attachDraftImage(draftId: string, dataBase64: string, altText: string): Promise<DraftImageInfo> {
+  return requestApiData(`/api/drafts/${encodeURIComponent(draftId)}/image`, isDraftImageInfo, {
+    method: "POST",
+    body: { data_base64: dataBase64, alt_text: altText },
+  });
+}
+
+export function removeDraftImage(draftId: string): Promise<DraftImageInfo> {
+  return requestApiData(`/api/drafts/${encodeURIComponent(draftId)}/image`, isDraftImageInfo, { method: "DELETE" });
 }

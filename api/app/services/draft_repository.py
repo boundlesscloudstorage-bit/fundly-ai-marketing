@@ -9,12 +9,20 @@ from uuid import uuid4
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.db_models import DraftRecord
+from app.db_models import CalendarRecord, DraftImageRecord, DraftRecord, PublishLogRecord
 from app.models import DraftResponse, SaveDraftRequest
 
 
 class DraftVersionConflict(Exception):
     """Raised when a database row changed after it was read for update."""
+
+
+class DraftInUse(Exception):
+    """The draft cannot be deleted yet; `reason` is safe to show."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 def _as_response(record: DraftRecord) -> DraftResponse:
@@ -115,3 +123,28 @@ class DraftRepository:
             assert refreshed is not None
             response = _as_response(refreshed)
         return response
+
+    def delete(self, session: Session, draft_id: str) -> bool:
+        """Delete a draft and its poster. Returns False if it does not exist.
+
+        Refused while it is scheduled, and for drafts already posted to X (kept as history).
+        """
+        with session.begin():
+            record = session.get(DraftRecord, draft_id)
+            if record is None:
+                return False
+            posted = session.scalar(
+                select(PublishLogRecord.id).where(
+                    PublishLogRecord.draft_id == draft_id, PublishLogRecord.status == "published"
+                ).limit(1)
+            )
+            if posted is not None:
+                raise DraftInUse("This draft was posted to X, so it is kept as a record.")
+            scheduled = session.scalar(select(CalendarRecord.id).where(CalendarRecord.draft_id == draft_id).limit(1))
+            if scheduled is not None:
+                raise DraftInUse("This draft is scheduled. Unschedule it from the calendar first.")
+            image = session.get(DraftImageRecord, draft_id)
+            if image is not None:
+                session.delete(image)
+            session.delete(record)
+        return True

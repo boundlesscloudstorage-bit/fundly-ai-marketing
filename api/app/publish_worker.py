@@ -1,6 +1,6 @@
 """Run due publishing on a timer: `python -m app.publish_worker` (or `--once`).
 
-Dry-run only for now. Stop it with Ctrl+C. The same pause switch as the dashboard applies.
+Dry run unless X_PUBLISH_MODE=live (then scheduled posting must also be armed in the app). Stop it with Ctrl+C. The same pause switch as the dashboard applies.
 """
 
 from __future__ import annotations
@@ -10,11 +10,16 @@ import sys
 import time
 
 from app.database import SessionFactory
-from app.services.publisher import LivePublishingUnavailable, PublishService
+from app.config import load_x_settings
+from app.services.publisher import LiveNotArmed, LivePublishingUnavailable, PublishService
+from app.services.x_connection import XConnectionService
+from app.services.x_poster import build_live_poster_factory
 
 
 def run_once(service: PublishService | None = None) -> int:
-    service = service or PublishService()
+    service = service or PublishService(
+        live_poster_factory=build_live_poster_factory(SessionFactory, XConnectionService(load_x_settings()))
+    )
     with SessionFactory() as session:
         result = service.run_due(session)
     if result.paused:
@@ -40,8 +45,11 @@ def main(argv: list[str] | None = None) -> int:
             run_once()
             time.sleep(max(args.interval, 5))
     except LivePublishingUnavailable:
-        print("X_PUBLISH_MODE is set to live, which is not available yet. Use dry_run.", file=sys.stderr)
+        print("X_PUBLISH_MODE is set to live, but live posting is not set up. Use dry_run.", file=sys.stderr)
         return 2
+    except LiveNotArmed:
+        print("Scheduled live posting is off. Post one entry with Post now, then arm it in the app.", file=sys.stderr)
+        return 3
     except KeyboardInterrupt:
         print("Stopped.")
         return 0

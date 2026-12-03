@@ -6,7 +6,7 @@ import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
@@ -63,11 +63,13 @@ from app.services.content_generator import (
     AIRateLimitError,
     ContentGenerator,
 )
-from app.services.draft_repository import DraftRepository, DraftVersionConflict
+from app.services.draft_repository import DraftInUse, DraftRepository, DraftVersionConflict
 from app.services.poster_renderer import render_poster
 from app.config import load_x_settings
-from app.models import XConnectStartResponse, XConnectionStatus
-from app.services.publisher import LivePublishingUnavailable, PublishService
+from app.services.draft_images import DraftImageService, ImageRejected
+from app.models import DraftImageInfo, DraftImageUpload, PublishLogItem, PublishNowRequest, PublishReadyResponse, XConnectStartResponse, XConnectionStatus
+from app.services.publisher import LiveNotArmed, LivePublishingUnavailable, PublishBlocked, PublishService
+from app.services.x_poster import build_live_poster_factory
 from app.services.x_connection import XConnectionError, XConnectionService
 
 logger = logging.getLogger(__name__)
@@ -94,6 +96,10 @@ def _get_calendar_repository(request: Request) -> CalendarRepository:
 
 def _get_publish_service(request: Request) -> PublishService:
     return request.app.state.publish_service
+
+
+def _get_image_service(request: Request) -> DraftImageService:
+    return request.app.state.image_service
 
 
 def _get_x_service(request: Request) -> XConnectionService:
@@ -371,6 +377,77 @@ def create_draft(
     return repository.create(session, request)
 
 
+def _image_info(row) -> DraftImageInfo:
+    if row is None:
+        return DraftImageInfo(has_image=False)
+    return DraftImageInfo(has_image=True, content_type=row.content_type, size_bytes=len(row.data), alt_text=row.alt_text)
+
+
+@router.post("/api/drafts/{draft_id}/image", response_model=DraftImageInfo, tags=["drafts"])
+def attach_draft_image(
+    draft_id: str,
+    payload: DraftImageUpload,
+    session: Session = Depends(get_session),
+    service: DraftImageService = Depends(_get_image_service),
+) -> DraftImageInfo:
+    """Attach (or replace) the poster image posted with this draft. PNG or JPEG, base64, up to 5 MB."""
+    try:
+        row = service.save(session, draft_id, payload.data_base64, payload.alt_text)
+    except ImageRejected as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if row is None:
+        raise HTTPException(status_code=404, detail="Draft not found")
+    return DraftImageInfo(has_image=True, content_type=row.content_type, size_bytes=len(row.data), alt_text=row.alt_text)
+
+
+@router.get("/api/drafts/{draft_id}/image", tags=["drafts"], response_class=Response)
+def get_draft_image(
+    draft_id: str,
+    session: Session = Depends(get_session),
+    service: DraftImageService = Depends(_get_image_service),
+) -> Response:
+    """The attached image itself (for previews)."""
+    row = service.get(session, draft_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="This draft has no image")
+    return Response(content=row.data, media_type=row.content_type, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/drafts/{draft_id}/image/info", response_model=DraftImageInfo, tags=["drafts"])
+def get_draft_image_info(
+    draft_id: str,
+    session: Session = Depends(get_session),
+    service: DraftImageService = Depends(_get_image_service),
+) -> DraftImageInfo:
+    return _image_info(service.get(session, draft_id))
+
+
+@router.delete("/api/drafts/{draft_id}/image", response_model=DraftImageInfo, tags=["drafts"])
+def remove_draft_image(
+    draft_id: str,
+    session: Session = Depends(get_session),
+    service: DraftImageService = Depends(_get_image_service),
+) -> DraftImageInfo:
+    service.delete(session, draft_id)
+    return DraftImageInfo(has_image=False)
+
+
+@router.delete("/api/drafts/{draft_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["drafts"])
+def delete_draft(
+    draft_id: str,
+    session: Session = Depends(get_session),
+    repository: DraftRepository = Depends(_get_draft_repository),
+) -> Response:
+    """Delete a draft (and its poster). Scheduled or already-posted drafts are refused."""
+    try:
+        found = repository.delete(session, draft_id)
+    except DraftInUse as exc:
+        raise HTTPException(status_code=409, detail=exc.reason) from exc
+    if not found:
+        raise HTTPException(status_code=404, detail=f"Draft '{draft_id}' was not found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.patch("/api/drafts/{draft_id}", response_model=DraftResponse, tags=["drafts"])
 def update_draft(
     draft_id: str,
@@ -499,8 +576,58 @@ def run_publishing(
     except LivePublishingUnavailable as exc:
         raise HTTPException(
             status_code=503,
-            detail="X_PUBLISH_MODE is set to live, which is not available yet. Set it to dry_run.",
+            detail="X_PUBLISH_MODE is set to live, but live posting is not set up. Set it to dry_run.",
         ) from exc
+    except LiveNotArmed as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Scheduled live posting is off. Use Post now, or arm scheduled posting after your first live post.",
+        ) from exc
+
+
+@router.get("/api/publishing/ready", response_model=PublishReadyResponse, tags=["publishing"])
+def publishing_ready(
+    session: Session = Depends(get_session),
+    service: PublishService = Depends(_get_publish_service),
+) -> PublishReadyResponse:
+    """Approved scheduled X posts that can be published by hand with Post now."""
+    return service.ready(session)
+
+
+@router.post("/api/publishing/post-now", response_model=PublishLogItem, tags=["publishing"])
+def post_now(
+    payload: PublishNowRequest,
+    session: Session = Depends(get_session),
+    service: PublishService = Depends(_get_publish_service),
+) -> PublishLogItem:
+    """Publish one scheduled X entry right now. Needs an explicit confirm; this is the manual approval."""
+    try:
+        return service.post_now(session, payload.calendar_entry_id)
+    except PublishBlocked as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except LivePublishingUnavailable as exc:
+        raise HTTPException(status_code=503, detail="X_PUBLISH_MODE is set to live, but live posting is not set up.") from exc
+
+
+@router.post("/api/publishing/arm", response_model=PublishStatusResponse, tags=["publishing"])
+def arm_publishing(
+    session: Session = Depends(get_session),
+    service: PublishService = Depends(_get_publish_service),
+) -> PublishStatusResponse:
+    """Allow scheduled live posting. Refused until one post has been published by hand."""
+    try:
+        return service.set_armed(session, True)
+    except PublishBlocked as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/api/publishing/disarm", response_model=PublishStatusResponse, tags=["publishing"])
+def disarm_publishing(
+    session: Session = Depends(get_session),
+    service: PublishService = Depends(_get_publish_service),
+) -> PublishStatusResponse:
+    """Turn scheduled live posting off again."""
+    return service.set_armed(session, False)
 
 
 @router.get("/api/publishing/log", response_model=PublishLogResponse, tags=["publishing"])
@@ -547,8 +674,11 @@ def create_app(
     application.state.content_generator = content_generator or ContentGenerator()
     application.state.campaign_repository = campaign_repository or CampaignRepository()
     application.state.calendar_repository = calendar_repository or CalendarRepository()
-    application.state.publish_service = publish_service or PublishService()
+    application.state.image_service = DraftImageService()
     application.state.x_service = x_service or XConnectionService(load_x_settings())
+    application.state.publish_service = publish_service or PublishService(
+        live_poster_factory=build_live_poster_factory(application.state.session_factory, application.state.x_service)
+    )
     application.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
