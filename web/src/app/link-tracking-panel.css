@@ -1,0 +1,7 @@
+.link-tracking-panel{margin-top:18px;display:grid;gap:12px}
+.link-tracking-example{display:grid;gap:6px}
+.link-tracking-example>div{display:grid;gap:2px;border:1px solid #efedf3;border-radius:9px;padding:8px 12px}
+.link-tracking-example span{font-size:9px;color:#8c8998}
+.link-tracking-example code{font-size:10px;color:#343246;overflow-wrap:anywhere}
+:root[data-theme="dark"] .link-tracking-example>div{border-color:#38334a}
+:root[data-theme="dark"] .link-tracking-example code{color:#f1eff8}

@@ -72,8 +72,11 @@ from app.models import (
     AnalyticsSummaryResponse,
     FundlyFactItem,
     FundlyKnowledgeStatus,
+    LinkTrackingStatus,
+    LinkTrackingUpdate,
     FundlySourceStatus,
 )
+from app.services import link_tracking
 from app.services.fundly_knowledge import FundlyKnowledge
 from app.services.analytics import AnalyticsError, AnalyticsService
 from app.services.mentions import MentionError, MentionsService
@@ -765,6 +768,35 @@ def post_now(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except LivePublishingUnavailable as exc:
         raise HTTPException(status_code=503, detail="X_PUBLISH_MODE is set to live, but live posting is not set up.") from exc
+
+
+def _link_tracking_status(session: Session) -> LinkTrackingStatus:
+    with session.begin():
+        enabled = link_tracking.is_enabled(session)
+    before = "Start saving today: https://fundly.uk/start"
+    return LinkTrackingStatus(
+        enabled=enabled,
+        domains=list(link_tracking.tracked_domains()),
+        example_before=before,
+        example_after=link_tracking.tag_links(before, "saving goals", "a1b2c3d4"),
+        note=(
+            "X charges more for a post that contains a link ($0.20 instead of $0.015 when checked on 2026-12-02). "
+            "This switch only adds tracking codes to links you already have; it never adds links."
+        ),
+    )
+
+
+@router.get("/api/link-tracking", response_model=LinkTrackingStatus, tags=["publishing"])
+def get_link_tracking(session: Session = Depends(get_session)) -> LinkTrackingStatus:
+    """Whether Fundly links get UTM tags when posts are published (off by default)."""
+    return _link_tracking_status(session)
+
+
+@router.post("/api/link-tracking", response_model=LinkTrackingStatus, tags=["publishing"])
+def set_link_tracking(body: LinkTrackingUpdate, session: Session = Depends(get_session)) -> LinkTrackingStatus:
+    """Turn UTM tagging on or off. Takes effect for posts published after the change."""
+    link_tracking.set_enabled(session, body.enabled)
+    return _link_tracking_status(session)
 
 
 @router.post("/api/publishing/arm", response_model=PublishStatusResponse, tags=["publishing"])

@@ -7,7 +7,7 @@ Current state of the Fundly AI Marketing Agent, for whoever (person or AI agent)
 - Next.js dashboard (`web/`): campaigns, content studio, saved drafts, local calendar, search/export, **Poster Studio** (SVG/PNG download).
 - Guardrails: unsupported-investment-claim filter on drafts and posters; every poster carries a risk disclaimer.
 - **X publishing pipeline in dry-run mode**: `app/services/publisher.py`, `app/publish_worker.py`, `publish_log`/`app_settings` tables (migration `20261202_05`), dashboard "X publishing" panel with pause switch and audit log. Nothing is ever sent to X yet.
-- Checks: `cd api && python -m unittest discover -s tests` (179 tests), `cd web && npm run lint && npm run build`.
+- Checks: `cd api && python -m unittest discover -s tests` (193 tests), `cd web && npm run lint && npm run build`.
 
 ## Build tracker (update every session)
 | # | Item | Status | Notes |
@@ -20,7 +20,7 @@ Current state of the Fundly AI Marketing Agent, for whoever (person or AI agent)
 | 6 | Analytics (real numbers from X) | Built 2026-12-03, not yet tried on real X | Needs at least one live post; refresh is billed per post |
 | 7 | **Fundly integration (read-only facts for posts)** | **BUILT (options A and C); WAITING ON NERO to fill in facts / supply API** | See below |
 | 8 | Insights from analytics (best times/topics) | Later | Needs about 20+ posts to mean anything |
-| 9 | Link tracking (UTM) | Parked | Link posts cost $0.20 vs $0.015; use one tracked link in the bio instead |
+| 5 | Link tracking (optional switch) | Built, OFF by default | Signup logging needs the Fundly side |
 | 10 | Background worker / hosting, background mention polling | Later | Cost and rate limits first |
 | 11 | Real brand colours/logo, disclaimer wording sign-off | Later | Needs Nero |
 
@@ -40,7 +40,7 @@ Save draft is idempotent (one click creates the draft; later edits update that s
 2. Run the worker as a managed background process once hosted (today: `python -m app.publish_worker`, or the dashboard button).
 3. **Approve-before-send replies** (built 2026-12-03, not yet exercised against real X): `app/services/mentions.py`, tables `mentions` + `reply_optouts` (migration 20261203_08), routes under `/api/mentions`, dashboard "Mentions inbox". Manual "Check for new mentions" (max 20 per click, cursor `mentions_since_id`, uses `GET /2/users/{id}/mentions`; sends `post.fields` as in X's docs and falls back to `tweet.fields` on a 400). AI drafts via `ContentGenerator.generate_reply` (mention text treated as untrusted). A person edits and clicks Send; replies use `POST /2/tweets` with `reply.in_reply_to_tweet_id` and obey live mode + pause + the claims filter; dry run sends nothing. Rules: only people who mentioned us, one reply per mention, never to our own account, opt-out phrases ("stop", "unsubscribe", ...) and blocked people never get replies. Still to do: optional background polling (cost and rate limits first), an unblock control, and per-reply cost display.
 4. **Fundly integration**: facts file and optional API built (see the reminder section). Remaining: Nero's real facts, a Fundly-side endpoint, brand assets.
-5. **Link tracking**: UTM-tag every link and log the UTM at Fundly signup.
+5. **Link tracking** (built 2026-12-03, OFF by default): `app/services/link_tracking.py`; setting `link_tracking_enabled` in `app_settings`; `GET/POST /api/link-tracking`; dashboard "Link tracking" panel with on/off button and before/after example. When on, links to fundly.uk (override with `FUNDLY_TRACKED_DOMAINS`, comma separated) get `utm_source=x`, `utm_medium=social`, `utm_campaign=<topic slug>`, `utm_content=<draft id>` at publish time only (in `PublishService._evaluate`, after the length check since X counts every link as a fixed length); existing utm_ values are never overwritten; drafts stay clean; replies are not tagged. The publish log stores the tagged text. Remaining: log `utm_content` at Fundly signup (needs the Fundly side), and X charges more for posts with links ($0.20 vs $0.015 on 2026-12-02). Not yet exercised against real X.
 6. **Analytics** (built 2026-12-03): `app/services/analytics.py`, table `post_metrics` (migration 20261203_09, one snapshot per post per day), `/api/analytics/summary` (stored data, no X call) and `/api/analytics/refresh` (reads `GET /2/tweets?ids=` with `public_metrics`: impressions, likes, replies, reposts, quotes, bookmarks; sends `post.fields`, falls back to `tweet.fields` on a 400). Dashboard "How your X posts are doing". Only posts published live are counted. Not yet exercised against real X. Next: use results to suggest topics and times once there are about 20 posts; include sent replies; follower growth.
 7. Confirm real Fundly brand colours/logo (poster themes are placeholders derived from the dashboard purple) and the compliance wording of the disclaimer.
 

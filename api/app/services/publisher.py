@@ -22,6 +22,7 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.services import link_tracking
 from app.db_models import AppSettingRecord, CalendarRecord, DraftImageRecord, DraftRecord, PublishLogRecord
 from app.models import PublishLogItem, PublishReadyItem, PublishReadyResponse, PublishRunResponse, PublishStatusResponse, _reject_unsupported_claims
 
@@ -328,6 +329,9 @@ class PublishService:
             return text, "The text contains guaranteed-return or unsupported investment claims."
         if len(text) > MAX_X_LENGTH:
             return text, f"The text is {len(text)} characters; X allows {MAX_X_LENGTH}."
+        # Tag after the length check: X counts every link as a fixed length, so UTM text costs no characters.
+        if link_tracking.is_enabled(session):
+            text = link_tracking.tag_links(text, draft.topic, draft.id)
         return text, None
 
     def _process(self, session: Session, entry: CalendarRecord, poster: SocialPoster, now: datetime) -> PublishLogRecord | None:

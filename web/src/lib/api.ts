@@ -859,3 +859,31 @@ export function getFundlyKnowledge(signal?: AbortSignal): Promise<FundlyKnowledg
 export function refreshFundlyKnowledge(): Promise<FundlyKnowledgeStatus> {
   return requestApiData("/api/fundly/knowledge/refresh", isFundlyKnowledgeStatus, { method: "POST" });
 }
+
+
+export type LinkTrackingStatus = {
+  enabled: boolean;
+  domains: string[];
+  example_before: string;
+  example_after: string;
+  note: string;
+};
+
+export function isLinkTrackingStatus(value: unknown): value is LinkTrackingStatus {
+  return (
+    isRecord(value) &&
+    isBoolean(value.enabled) &&
+    isStringArray(value.domains) &&
+    isString(value.example_before) &&
+    isString(value.example_after) &&
+    isString(value.note)
+  );
+}
+
+export function getLinkTracking(signal?: AbortSignal): Promise<LinkTrackingStatus> {
+  return requestApiData("/api/link-tracking", isLinkTrackingStatus, { signal });
+}
+
+export function setLinkTracking(enabled: boolean): Promise<LinkTrackingStatus> {
+  return requestApiData("/api/link-tracking", isLinkTrackingStatus, { method: "POST", body: { enabled } });
+}

@@ -567,3 +567,15 @@ class FundlyKnowledgeStatus(StrictModel):
     file_path: str
     total_facts: int
     facts: list[FundlyFactItem]
+
+
+class LinkTrackingStatus(StrictModel):
+    enabled: bool
+    domains: list[str]
+    example_before: str
+    example_after: str
+    note: str
+
+
+class LinkTrackingUpdate(StrictModel):
+    enabled: bool

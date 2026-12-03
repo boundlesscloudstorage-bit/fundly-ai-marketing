@@ -31,6 +31,7 @@ import AnalyticsPanel from "@/components/analytics-panel";
 import MentionsPanel from "@/components/mentions-panel";
 import XConnectionPanel from "@/components/x-connection-panel";
 import FundlyFactsPanel from "@/components/fundly-facts-panel";
+import LinkTrackingPanel from "@/components/link-tracking-panel";
 import { OPERATOR_NAME, OPERATOR_ROLE, formatLongDate, greetingForHour, operatorInitials } from "@/lib/operator";
 
 function Mark({ small = false }: { small?: boolean }) {
@@ -450,6 +451,7 @@ export default function Home() {
 
           <XConnectionPanel />
           <PublishingPanel />
+          <LinkTrackingPanel />
           <MentionsPanel />
           <AnalyticsPanel />
           <FundlyFactsPanel />
