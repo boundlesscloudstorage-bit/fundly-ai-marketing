@@ -1,6 +1,6 @@
 """SQLAlchemy persistence models."""
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, JSON, LargeBinary, String, Text, text
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Index, Integer, JSON, LargeBinary, String, Text, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -157,3 +157,53 @@ class DraftImageRecord(Base):
     data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     alt_text: Mapped[str] = mapped_column(String(1000), nullable=False, default="")
     created_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class MentionRecord(Base):
+    """A post that mentioned the brand's X account, waiting for a human decision about a reply."""
+
+    __tablename__ = "mentions"
+    __table_args__ = (
+        CheckConstraint("status IN ('new', 'replied', 'skipped', 'failed')", name="ck_mentions_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # the X post id
+    brand_id: Mapped[str] = mapped_column(String(80), nullable=False, default="fundly", index=True)
+    author_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    author_username: Mapped[str] = mapped_column(String(40), nullable=False)
+    author_name: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    posted_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    fetched_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="new", index=True)
+    draft_reply: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reply_external_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    updated_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ReplyOptOutRecord(Base):
+    """People who must never get an automated reply (they asked, or the operator blocked them)."""
+
+    __tablename__ = "reply_optouts"
+
+    author_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    author_username: Mapped[str] = mapped_column(String(40), nullable=False)
+    reason: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PostMetricRecord(Base):
+    """One day's metric snapshot for a post we published (one row per post per day)."""
+
+    __tablename__ = "post_metrics"
+
+    post_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    captured_on: Mapped[object] = mapped_column(Date, primary_key=True)
+    impressions: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    likes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    replies: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reposts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    quotes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    bookmarks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    captured_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False)

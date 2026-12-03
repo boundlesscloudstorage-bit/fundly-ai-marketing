@@ -469,3 +469,80 @@ class DraftImageInfo(StrictModel):
     content_type: str | None = None
     size_bytes: int = 0
     alt_text: str = ""
+
+
+MentionStatus = Literal["new", "replied", "skipped", "failed"]
+
+
+class MentionItem(StrictModel):
+    id: str
+    author_username: str
+    author_name: str
+    text: str
+    posted_at: str
+    status: MentionStatus
+    draft_reply: str | None = None
+    reason: str | None = None
+    reply_external_id: str | None = None
+
+
+class MentionListResponse(StrictModel):
+    items: list[MentionItem]
+
+
+class MentionCheckResponse(StrictModel):
+    fetched: int = Field(ge=0)
+    new: int = Field(ge=0)
+    message: str
+
+
+class MentionDraftUpdate(StrictModel):
+    draft_reply: str = Field(min_length=1, max_length=1000)
+
+
+class MentionSendRequest(StrictModel):
+    text: str = Field(min_length=1, max_length=1000)
+    confirm: Literal[True]
+
+
+class MentionSendResponse(StrictModel):
+    item: MentionItem
+    sent: bool
+    message: str
+
+
+class AnalyticsPostItem(StrictModel):
+    post_id: str
+    text: str
+    posted_at: str
+    impressions: int = Field(ge=0)
+    likes: int = Field(ge=0)
+    replies: int = Field(ge=0)
+    reposts: int = Field(ge=0)
+    quotes: int = Field(ge=0)
+    bookmarks: int = Field(ge=0)
+    engagements: int = Field(ge=0)
+    engagement_rate: float | None = None
+    has_numbers: bool
+
+
+class AnalyticsTotals(StrictModel):
+    posts: int = Field(ge=0)
+    impressions: int = Field(ge=0)
+    engagements: int = Field(ge=0)
+    engagement_rate: float | None = None
+    mentions_received: int = Field(ge=0)
+    replies_sent: int = Field(ge=0)
+
+
+class AnalyticsSummaryResponse(StrictModel):
+    totals: AnalyticsTotals
+    items: list[AnalyticsPostItem]
+    top_post_id: str | None = None
+    last_refreshed: str | None = None
+
+
+class AnalyticsRefreshResponse(StrictModel):
+    updated: int = Field(ge=0)
+    missing: int = Field(ge=0)
+    message: str

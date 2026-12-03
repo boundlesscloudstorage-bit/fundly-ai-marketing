@@ -51,6 +51,7 @@ from app.services.calendar_repository import (
 )
 from app.services.content_generator import (
     AIConfigurationError,
+    ContentGenerationError,
     AIAuthenticationError,
     AIInvalidResponseError,
     AIInvalidModelConfigurationError,
@@ -66,7 +67,18 @@ from app.services.content_generator import (
 from app.services.draft_repository import DraftInUse, DraftRepository, DraftVersionConflict
 from app.services.poster_renderer import render_poster
 from app.config import load_x_settings
+from app.models import AnalyticsRefreshResponse, AnalyticsSummaryResponse
+from app.services.analytics import AnalyticsError, AnalyticsService
+from app.services.mentions import MentionError, MentionsService
 from app.services.draft_images import DraftImageService, ImageRejected
+from app.models import (
+    MentionCheckResponse,
+    MentionDraftUpdate,
+    MentionItem,
+    MentionListResponse,
+    MentionSendRequest,
+    MentionSendResponse,
+)
 from app.models import DraftImageInfo, DraftImageUpload, PublishLogItem, PublishNowRequest, PublishReadyResponse, XConnectStartResponse, XConnectionStatus
 from app.services.publisher import LiveNotArmed, LivePublishingUnavailable, PublishBlocked, PublishService
 from app.services.x_poster import build_live_poster_factory
@@ -100,6 +112,14 @@ def _get_publish_service(request: Request) -> PublishService:
 
 def _get_image_service(request: Request) -> DraftImageService:
     return request.app.state.image_service
+
+
+def _get_analytics_service(request: Request) -> AnalyticsService:
+    return request.app.state.analytics_service
+
+
+def _get_mentions_service(request: Request) -> MentionsService:
+    return request.app.state.mentions_service
 
 
 def _get_x_service(request: Request) -> XConnectionService:
@@ -284,6 +304,29 @@ def unschedule_calendar_entry(
         raise HTTPException(status_code=404, detail=f"Calendar entry '{entry_id}' was not found") from exc
 
 
+_AI_ERRORS: list[tuple[type[Exception], int, str]] = [
+    (AIConfigurationError, 503, "AI content generation is not configured. Set GEMINI_API_KEY in api/.env."),
+    (AIInvalidModelConfigurationError, 503, "GEMINI_MODEL is invalid. Set it to a Gemini model identifier in api/.env."),
+    (AIProviderTimeoutError, 504, "The AI provider timed out. Please try again."),
+    (AIAuthenticationError, 502, "Gemini rejected the configured credentials or permissions. Check GEMINI_API_KEY and project access."),
+    (AIModelUnavailableError, 502, "The configured Gemini model is unavailable. Check GEMINI_MODEL in api/.env."),
+    (AIRateLimitError, 429, "Gemini rate or quota limit reached. Try later or check the provider quota."),
+    (AIProviderConnectionError, 502, "Could not connect to Gemini. Check backend network access and try again."),
+    (AIProviderUnavailableError, 502, "Gemini is temporarily unavailable. Please retry later."),
+    (AIRequestRejectedError, 502, "Gemini rejected the generation request. Check the model and request configuration."),
+    (AIInvalidResponseError, 502, "The AI provider returned content that could not be validated. Please retry."),
+    (AIProviderError, 502, "The AI provider request failed. Please try again later."),
+]
+
+
+def _ai_http_error(exc: Exception) -> HTTPException:
+    """Map an AI provider failure to a plain HTTP error (specific classes are listed before AIProviderError)."""
+    for kind, code, detail in _AI_ERRORS:
+        if isinstance(exc, kind):
+            return HTTPException(status_code=code, detail=detail)
+    return HTTPException(status_code=502, detail="The AI provider request failed. Please try again later.")
+
+
 @router.post(
     "/api/content/generate",
     response_model=GeneratedContent,
@@ -295,61 +338,8 @@ async def generate_ai_content(request: ContentGenerationRequest, http_request: R
     generator: ContentGenerator = http_request.app.state.content_generator
     try:
         return await generator.generate(request)
-    except AIConfigurationError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="AI content generation is not configured. Set GEMINI_API_KEY in api/.env.",
-        ) from exc
-    except AIInvalidModelConfigurationError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="GEMINI_MODEL is invalid. Set it to a Gemini model identifier in api/.env.",
-        ) from exc
-    except AIProviderTimeoutError as exc:
-        raise HTTPException(
-            status_code=504,
-            detail="The AI provider timed out. Please try again.",
-        ) from exc
-    except AIAuthenticationError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Gemini rejected the configured credentials or permissions. Check GEMINI_API_KEY and project access.",
-        ) from exc
-    except AIModelUnavailableError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="The configured Gemini model is unavailable. Check GEMINI_MODEL in api/.env.",
-        ) from exc
-    except AIRateLimitError as exc:
-        raise HTTPException(
-            status_code=429,
-            detail="Gemini rate or quota limit reached. Try later or check the provider quota.",
-        ) from exc
-    except AIProviderConnectionError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Could not connect to Gemini. Check backend network access and try again.",
-        ) from exc
-    except AIProviderUnavailableError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Gemini is temporarily unavailable. Please retry later.",
-        ) from exc
-    except AIRequestRejectedError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="Gemini rejected the generation request. Check the model and request configuration.",
-        ) from exc
-    except AIInvalidResponseError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="The AI provider returned content that could not be validated. Please retry.",
-        ) from exc
-    except AIProviderError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail="The AI provider request failed. Please try again later.",
-        ) from exc
+    except ContentGenerationError as exc:
+        raise _ai_http_error(exc) from exc
 
 
 @router.get("/api/drafts", response_model=DraftListResponse, tags=["drafts"])
@@ -537,6 +527,129 @@ def x_disconnect(
     return XConnectionStatus(**service.status(session))
 
 
+@router.get("/api/analytics/summary", response_model=AnalyticsSummaryResponse, tags=["analytics"])
+def analytics_summary(
+    session: Session = Depends(get_session),
+    service: AnalyticsService = Depends(_get_analytics_service),
+) -> AnalyticsSummaryResponse:
+    """Stored performance numbers for posts published to X (no call to X)."""
+    return service.summary(session)
+
+
+@router.post("/api/analytics/refresh", response_model=AnalyticsRefreshResponse, tags=["analytics"])
+def analytics_refresh(
+    session: Session = Depends(get_session),
+    service: AnalyticsService = Depends(_get_analytics_service),
+) -> AnalyticsRefreshResponse:
+    """Fetch fresh numbers from X for published posts (billed per post by X, once per day)."""
+    try:
+        return service.refresh(session)
+    except AnalyticsError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+def _mention_http(exc: MentionError) -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+@router.get("/api/mentions", response_model=MentionListResponse, tags=["mentions"])
+def list_mentions(
+    session: Session = Depends(get_session),
+    service: MentionsService = Depends(_get_mentions_service),
+) -> MentionListResponse:
+    """Posts that mentioned the account, new ones first."""
+    return MentionListResponse(items=service.list(session))
+
+
+@router.post("/api/mentions/check", response_model=MentionCheckResponse, tags=["mentions"])
+def check_mentions(
+    session: Session = Depends(get_session),
+    service: MentionsService = Depends(_get_mentions_service),
+) -> MentionCheckResponse:
+    """Fetch new mentions from X (up to 20 per check). Nothing is sent."""
+    try:
+        result = service.fetch(session)
+    except MentionError as exc:
+        raise _mention_http(exc) from exc
+    return MentionCheckResponse(fetched=result.fetched, new=result.new, message=result.message)
+
+
+@router.post("/api/mentions/{mention_id}/draft", response_model=MentionItem, tags=["mentions"])
+async def draft_mention_reply(
+    mention_id: str,
+    http_request: Request,
+    session: Session = Depends(get_session),
+    service: MentionsService = Depends(_get_mentions_service),
+) -> MentionItem:
+    """Draft a reply with AI. You still review and approve it before anything is sent."""
+    generator: ContentGenerator = http_request.app.state.content_generator
+    try:
+        text, username = service.context_for_draft(session, mention_id)
+    except MentionError as exc:
+        raise _mention_http(exc) from exc
+    try:
+        reply = await generator.generate_reply(text, username)
+    except ContentGenerationError as exc:
+        raise _ai_http_error(exc) from exc
+    try:
+        return service.save_draft(session, mention_id, reply)
+    except MentionError as exc:
+        raise _mention_http(exc) from exc
+
+
+@router.patch("/api/mentions/{mention_id}", response_model=MentionItem, tags=["mentions"])
+def edit_mention_reply(
+    mention_id: str,
+    payload: MentionDraftUpdate,
+    session: Session = Depends(get_session),
+    service: MentionsService = Depends(_get_mentions_service),
+) -> MentionItem:
+    try:
+        return service.save_draft(session, mention_id, payload.draft_reply)
+    except MentionError as exc:
+        raise _mention_http(exc) from exc
+
+
+@router.post("/api/mentions/{mention_id}/send", response_model=MentionSendResponse, tags=["mentions"])
+def send_mention_reply(
+    mention_id: str,
+    payload: MentionSendRequest,
+    session: Session = Depends(get_session),
+    service: MentionsService = Depends(_get_mentions_service),
+) -> MentionSendResponse:
+    """Send one approved reply. Needs confirm=true; dry-run mode sends nothing."""
+    try:
+        result = service.send(session, mention_id, payload.text)
+    except MentionError as exc:
+        raise _mention_http(exc) from exc
+    return MentionSendResponse(item=result.item, sent=result.sent, message=result.message)
+
+
+@router.post("/api/mentions/{mention_id}/skip", response_model=MentionItem, tags=["mentions"])
+def skip_mention(
+    mention_id: str,
+    session: Session = Depends(get_session),
+    service: MentionsService = Depends(_get_mentions_service),
+) -> MentionItem:
+    try:
+        return service.skip(session, mention_id)
+    except MentionError as exc:
+        raise _mention_http(exc) from exc
+
+
+@router.post("/api/mentions/{mention_id}/block", response_model=MentionItem, tags=["mentions"])
+def block_mention_author(
+    mention_id: str,
+    session: Session = Depends(get_session),
+    service: MentionsService = Depends(_get_mentions_service),
+) -> MentionItem:
+    """Never reply to this person again."""
+    try:
+        return service.block(session, mention_id)
+    except MentionError as exc:
+        raise _mention_http(exc) from exc
+
+
 @router.get("/api/publishing/status", response_model=PublishStatusResponse, tags=["publishing"])
 def publishing_status(
     session: Session = Depends(get_session),
@@ -659,6 +772,8 @@ def create_app(
     calendar_repository: CalendarRepository | None = None,
     publish_service: PublishService | None = None,
     x_service: XConnectionService | None = None,
+    mentions_service: MentionsService | None = None,
+    analytics_service: AnalyticsService | None = None,
 ) -> FastAPI:
     """Create an app with an injectable session factory for isolated tests."""
     application = FastAPI(
@@ -678,6 +793,10 @@ def create_app(
     application.state.x_service = x_service or XConnectionService(load_x_settings())
     application.state.publish_service = publish_service or PublishService(
         live_poster_factory=build_live_poster_factory(application.state.session_factory, application.state.x_service)
+    )
+    application.state.analytics_service = analytics_service or AnalyticsService(application.state.x_service)
+    application.state.mentions_service = mentions_service or MentionsService(
+        application.state.x_service, application.state.publish_service
     )
     application.add_middleware(
         CORSMiddleware,

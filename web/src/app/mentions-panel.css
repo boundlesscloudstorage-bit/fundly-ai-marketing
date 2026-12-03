@@ -1,0 +1,3 @@
+.mentions-panel{margin-top:18px;display:grid;gap:12px}
+.mention-card{display:grid;gap:8px}
+.mention-card .workflow-field textarea{min-height:64px}

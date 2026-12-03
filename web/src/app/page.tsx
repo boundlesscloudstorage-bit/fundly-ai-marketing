@@ -27,6 +27,8 @@ import ContentWorkflow from "@/components/content-workflow";
 import CampaignComposer from "@/components/campaign-composer";
 import CampaignEditor from "@/components/campaign-editor";
 import PublishingPanel from "@/components/publishing-panel";
+import AnalyticsPanel from "@/components/analytics-panel";
+import MentionsPanel from "@/components/mentions-panel";
 import XConnectionPanel from "@/components/x-connection-panel";
 import { OPERATOR_NAME, OPERATOR_ROLE, formatLongDate, greetingForHour, operatorInitials } from "@/lib/operator";
 
@@ -447,6 +449,8 @@ export default function Home() {
 
           <XConnectionPanel />
           <PublishingPanel />
+          <MentionsPanel />
+          <AnalyticsPanel />
 
           <section className="studio-section" id="studio">
             <div className="studio-intro"><div><div className="eyebrow"><span className="eyebrow-star">✦</span> YOUR CREATIVE CORNER</div><h2>Content studio</h2><p>Create a demo draft, refine it, and keep it in your workspace.</p></div></div>

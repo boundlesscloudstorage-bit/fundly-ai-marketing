@@ -7,7 +7,25 @@ Current state of the Fundly AI Marketing Agent, for whoever (person or AI agent)
 - Next.js dashboard (`web/`): campaigns, content studio, saved drafts, local calendar, search/export, **Poster Studio** (SVG/PNG download).
 - Guardrails: unsupported-investment-claim filter on drafts and posters; every poster carries a risk disclaimer.
 - **X publishing pipeline in dry-run mode**: `app/services/publisher.py`, `app/publish_worker.py`, `publish_log`/`app_settings` tables (migration `20261202_05`), dashboard "X publishing" panel with pause switch and audit log. Nothing is ever sent to X yet.
-- Checks: `cd api && python -m unittest discover -s tests` (87 tests), `cd web && npm run lint && npm run build`.
+- Checks: `cd api && python -m unittest discover -s tests` (166 tests), `cd web && npm run lint && npm run build`.
+
+## Build tracker (update every session)
+| # | Item | Status | Notes |
+|---|------|--------|-------|
+| 1 | Content studio, drafts, calendar, poster rendering | Done | Poster images attach to drafts |
+| 2 | Dry-run publishing pipeline, audit log, pause switch | Done | |
+| 3 | X sign-in (OAuth 2.0 PKCE), encrypted tokens | Done, verified | Connected as @fundlyai on 2026-12-02 |
+| 4 | Live posting (text + poster image), Post now, arm switch | Built, **first post not yet made** | Waiting on X API credits (error was "no credits"). Posts with a link cost far more |
+| 5 | Replies inbox (approve-before-send) | Built, not yet tried on real X | Needs credits and a real mention |
+| 6 | Analytics (real numbers from X) | Built 2026-12-03, not yet tried on real X | Needs at least one live post; refresh is billed per post |
+| 7 | **Fundly integration (read-only facts for posts)** | **NOT STARTED, WAITING ON NERO** | See below |
+| 8 | Insights from analytics (best times/topics) | Later | Needs about 20+ posts to mean anything |
+| 9 | Link tracking (UTM) | Parked | Link posts cost $0.20 vs $0.015; use one tracked link in the bio instead |
+| 10 | Background worker / hosting, background mention polling | Later | Cost and rate limits first |
+| 11 | Real brand colours/logo, disclaimer wording sign-off | Later | Needs Nero |
+
+### Reminder: Fundly integration needs a decision from Nero
+Posts are still generic because the agent knows nothing real about Fundly. Before building it, Nero must say how the facts are available: (a) a Fundly API we can call read-only, (b) a read-only database/export, or (c) a short facts file Nero writes by hand (features, milestones, approved claims, links). Option (c) is quickest and safest. The agent should ask about this at the start of the next session if it is still open.
 
 ## Content studio flow (added 2026-12-03)
 Save draft is idempotent (one click creates the draft; later edits update that same draft). A Next steps card follows save / poster attach (approve, schedule, post). Draft cards have Delete with confirmation; the API refuses (409) while a draft is scheduled or after it was posted to X. Poster images are removed with the draft.
@@ -15,10 +33,10 @@ Save draft is idempotent (one click creates the draft; later edits update that s
 ## Not built yet (roadmap order)
 1. **Live X posting, remaining**: (done) OAuth 2.0 PKCE sign-in, encrypted tokens, refresh; text poster `app/services/x_poster.py` (`POST /2/tweets`); safety gates: `X_PUBLISH_MODE=live` in api/.env, "Post now" per entry with explicit confirm (`/api/publishing/post-now`), scheduled posting stays OFF until armed (`/api/publishing/arm`, refused until one live post succeeded), failed live posts are never auto-retried; dashboard panel has Ready to post list, Post now, arm switch. Sign-in verified end to end 2026-12-02. (done) poster images: Poster studio's "Attach to draft" (on a draft opened with Make poster) sends the browser-made PNG to `POST /api/drafts/{id}/image` (base64, PNG/JPEG, 5 MB cap, table `draft_images`, migration 20261203_07); `XPoster` uploads it via `POST /2/media/upload` (`media_category=tweet_image`) then posts with `media.media_ids`; if the upload fails nothing is posted. Ready-to-post list shows the image or says text only. Alt text is stored but not yet sent to X (needs the media metadata endpoint; verify in docs first). The in-browser attach flow and a real image post have not been exercised yet. Tests never read api/.env: PublisherBase pins X_PUBLISH_MODE. Not yet exercised against real X: any successful live post (the first attempt stopped at 'no API credits'). Pricing (checked 2026-12-02): pay-per-use credits; a post with a URL costs far more ($0.20) than a plain post ($0.015); set a spend cap in the X console. Unverified: rate limits and image size limit. X automation rules: no automated replies to people who have not interacted first, no automated likes, no bulk following.
 2. Run the worker as a managed background process once hosted (today: `python -m app.publish_worker`, or the dashboard button).
-3. **Approve-before-send replies**: monitor mentions, draft replies, human approves. Suggest-only for discovery; no unsolicited auto-replies to strangers.
+3. **Approve-before-send replies** (built 2026-12-03, not yet exercised against real X): `app/services/mentions.py`, tables `mentions` + `reply_optouts` (migration 20261203_08), routes under `/api/mentions`, dashboard "Mentions inbox". Manual "Check for new mentions" (max 20 per click, cursor `mentions_since_id`, uses `GET /2/users/{id}/mentions`; sends `post.fields` as in X's docs and falls back to `tweet.fields` on a 400). AI drafts via `ContentGenerator.generate_reply` (mention text treated as untrusted). A person edits and clicks Send; replies use `POST /2/tweets` with `reply.in_reply_to_tweet_id` and obey live mode + pause + the claims filter; dry run sends nothing. Rules: only people who mentioned us, one reply per mention, never to our own account, opt-out phrases ("stop", "unsubscribe", ...) and blocked people never get replies. Still to do: optional background polling (cost and rate limits first), an unblock control, and per-reply cost display.
 4. **Fundly integration** with scoped, read-only access (features, milestones, brand assets) instead of generic copy.
 5. **Link tracking**: UTM-tag every link and log the UTM at Fundly signup.
-6. **Analytics** (impressions, engagement rate, follower growth) feeding theme/time recommendations.
+6. **Analytics** (built 2026-12-03): `app/services/analytics.py`, table `post_metrics` (migration 20261203_09, one snapshot per post per day), `/api/analytics/summary` (stored data, no X call) and `/api/analytics/refresh` (reads `GET /2/tweets?ids=` with `public_metrics`: impressions, likes, replies, reposts, quotes, bookmarks; sends `post.fields`, falls back to `tweet.fields` on a 400). Dashboard "How your X posts are doing". Only posts published live are counted. Not yet exercised against real X. Next: use results to suggest topics and times once there are about 20 posts; include sent replies; follower growth.
 7. Confirm real Fundly brand colours/logo (poster themes are placeholders derived from the dashboard purple) and the compliance wording of the disclaimer.
 
 ## Gotchas

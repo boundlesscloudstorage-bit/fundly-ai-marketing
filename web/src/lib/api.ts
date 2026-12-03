@@ -660,3 +660,154 @@ export function attachDraftImage(draftId: string, dataBase64: string, altText: s
 export function removeDraftImage(draftId: string): Promise<DraftImageInfo> {
   return requestApiData(`/api/drafts/${encodeURIComponent(draftId)}/image`, isDraftImageInfo, { method: "DELETE" });
 }
+
+export type MentionStatus = "new" | "replied" | "skipped" | "failed";
+
+export interface MentionItem {
+  id: string;
+  author_username: string;
+  author_name: string;
+  text: string;
+  posted_at: string;
+  status: MentionStatus;
+  draft_reply: string | null;
+  reason: string | null;
+  reply_external_id: string | null;
+}
+
+export interface MentionSendResponse {
+  item: MentionItem;
+  sent: boolean;
+  message: string;
+}
+
+export function isMentionItem(value: unknown): value is MentionItem {
+  return (
+    isRecord(value) &&
+    isString(value.id) &&
+    isString(value.author_username) &&
+    isString(value.author_name) &&
+    isString(value.text) &&
+    isString(value.posted_at) &&
+    (value.status === "new" || value.status === "replied" || value.status === "skipped" || value.status === "failed") &&
+    (value.draft_reply === null || isString(value.draft_reply)) &&
+    (value.reason === null || isString(value.reason)) &&
+    (value.reply_external_id === null || isString(value.reply_external_id))
+  );
+}
+
+export function getMentions(signal?: AbortSignal): Promise<{ items: MentionItem[] }> {
+  return requestApiData(
+    "/api/mentions",
+    (value): value is { items: MentionItem[] } => isRecord(value) && Array.isArray(value.items) && value.items.every(isMentionItem),
+    { signal },
+  );
+}
+
+export function checkMentions(): Promise<{ fetched: number; new: number; message: string }> {
+  return requestApiData(
+    "/api/mentions/check",
+    (value): value is { fetched: number; new: number; message: string } =>
+      isRecord(value) && isNumber(value.fetched) && isNumber(value.new) && isString(value.message),
+    { method: "POST" },
+  );
+}
+
+const mentionPath = (id: string) => `/api/mentions/${encodeURIComponent(id)}`;
+
+export function draftMentionReply(id: string): Promise<MentionItem> {
+  return requestApiData(`${mentionPath(id)}/draft`, isMentionItem, { method: "POST" });
+}
+
+export function sendMentionReply(id: string, text: string): Promise<MentionSendResponse> {
+  return requestApiData(
+    `${mentionPath(id)}/send`,
+    (value): value is MentionSendResponse =>
+      isRecord(value) && isMentionItem(value.item) && isBoolean(value.sent) && isString(value.message),
+    { method: "POST", body: { text, confirm: true } },
+  );
+}
+
+export function skipMention(id: string): Promise<MentionItem> {
+  return requestApiData(`${mentionPath(id)}/skip`, isMentionItem, { method: "POST" });
+}
+
+export function blockMentionAuthor(id: string): Promise<MentionItem> {
+  return requestApiData(`${mentionPath(id)}/block`, isMentionItem, { method: "POST" });
+}
+
+export interface AnalyticsPostItem {
+  post_id: string;
+  text: string;
+  posted_at: string;
+  impressions: number;
+  likes: number;
+  replies: number;
+  reposts: number;
+  quotes: number;
+  bookmarks: number;
+  engagements: number;
+  engagement_rate: number | null;
+  has_numbers: boolean;
+}
+
+export interface AnalyticsSummary {
+  totals: {
+    posts: number;
+    impressions: number;
+    engagements: number;
+    engagement_rate: number | null;
+    mentions_received: number;
+    replies_sent: number;
+  };
+  items: AnalyticsPostItem[];
+  top_post_id: string | null;
+  last_refreshed: string | null;
+}
+
+function isAnalyticsItem(value: unknown): value is AnalyticsPostItem {
+  return (
+    isRecord(value) &&
+    isString(value.post_id) &&
+    isString(value.text) &&
+    isString(value.posted_at) &&
+    isNumber(value.impressions) &&
+    isNumber(value.likes) &&
+    isNumber(value.replies) &&
+    isNumber(value.reposts) &&
+    isNumber(value.quotes) &&
+    isNumber(value.bookmarks) &&
+    isNumber(value.engagements) &&
+    (value.engagement_rate === null || isNumber(value.engagement_rate)) &&
+    isBoolean(value.has_numbers)
+  );
+}
+
+export function isAnalyticsSummary(value: unknown): value is AnalyticsSummary {
+  if (!isRecord(value) || !isRecord(value.totals) || !Array.isArray(value.items)) return false;
+  const totals = value.totals;
+  return (
+    isNumber(totals.posts) &&
+    isNumber(totals.impressions) &&
+    isNumber(totals.engagements) &&
+    (totals.engagement_rate === null || isNumber(totals.engagement_rate)) &&
+    isNumber(totals.mentions_received) &&
+    isNumber(totals.replies_sent) &&
+    value.items.every(isAnalyticsItem) &&
+    (value.top_post_id === null || isString(value.top_post_id)) &&
+    (value.last_refreshed === null || isString(value.last_refreshed))
+  );
+}
+
+export function getAnalyticsSummary(signal?: AbortSignal): Promise<AnalyticsSummary> {
+  return requestApiData("/api/analytics/summary", isAnalyticsSummary, { signal });
+}
+
+export function refreshAnalytics(): Promise<{ updated: number; missing: number; message: string }> {
+  return requestApiData(
+    "/api/analytics/refresh",
+    (value): value is { updated: number; missing: number; message: string } =>
+      isRecord(value) && isNumber(value.updated) && isNumber(value.missing) && isString(value.message),
+    { method: "POST" },
+  );
+}

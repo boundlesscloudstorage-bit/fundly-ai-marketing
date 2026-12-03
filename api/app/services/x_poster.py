@@ -53,12 +53,14 @@ class XPoster:
         except (ValueError, KeyError, TypeError) as error:
             raise PostRejected("Image upload failed: X returned no media id.") from error
 
-    def post(self, text: str, image: PostImage | None = None) -> PostResult:
+    def post(self, text: str, image: PostImage | None = None, reply_to: str | None = None) -> PostResult:
         try:
             token = self._token()
         except XConnectionError as error:
             raise PostRejected(str(error)) from error
         body: dict = {"text": text}
+        if reply_to is not None:
+            body["reply"] = {"in_reply_to_tweet_id": reply_to}
         try:
             with self._client_factory() as client:
                 if image is not None:
