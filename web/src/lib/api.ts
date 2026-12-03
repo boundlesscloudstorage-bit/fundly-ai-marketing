@@ -137,9 +137,9 @@ export type ApiResource<T> =
   | { status: "success"; data: T }
   | { status: "error"; message: string };
 
-export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000"
-).replace(/\/$/, "");
+// "same-origin" (used when hosted) sends calls to this site's own /api, where a server-side proxy adds the secret key.
+const configuredApiBase = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+export const API_BASE_URL = configuredApiBase === "same-origin" ? "" : configuredApiBase.replace(/\/$/, "");
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

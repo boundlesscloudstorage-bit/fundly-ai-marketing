@@ -1,0 +1,32 @@
+# Render Blueprint for the Fundly AI Marketing Agent API (free plan).
+# Secrets are marked sync: false: Render asks for them in its dashboard, so they never live in git.
+services:
+  - type: web
+    name: fundly-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: ./api
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: API_ACCESS_KEY
+        generateValue: true          # random; copy it into the dashboard's Cloudflare secrets
+      - key: X_PUBLISH_MODE
+        value: dry_run               # change to live in Render only when you are ready
+      - key: DATABASE_URL
+        sync: false                  # Neon pooled connection string
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: X_CLIENT_ID
+        sync: false
+      - key: X_CLIENT_SECRET
+        sync: false
+      - key: X_TOKEN_KEY
+        sync: false                  # must be the SAME key your local database was encrypted with
+      - key: X_REDIRECT_URI
+        sync: false                  # https://<api-host>/api/x/callback
+      - key: WEB_ORIGIN
+        sync: false                  # https://<dashboard-host>
+      - key: CORS_ORIGINS
+        sync: false                  # https://<dashboard-host>

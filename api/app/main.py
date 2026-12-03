@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -76,6 +77,7 @@ from app.models import (
     LinkTrackingUpdate,
     FundlySourceStatus,
 )
+from app.access_control import install_access_control
 from app.services import link_tracking
 from app.services.fundly_knowledge import FundlyKnowledge
 from app.services.analytics import AnalyticsError, AnalyticsService
@@ -879,9 +881,11 @@ def create_app(
     application.state.mentions_service = mentions_service or MentionsService(
         application.state.x_service, application.state.publish_service
     )
+    install_access_control(application)  # added before CORS so CORS wraps it and 401s carry CORS headers
+    extra_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+        allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", *extra_origins],
         allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["*"],
