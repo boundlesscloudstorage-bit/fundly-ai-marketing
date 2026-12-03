@@ -86,7 +86,8 @@ class XPosterImageTests(unittest.TestCase):
         fake = FakeX()
         result = XPoster(lambda: TOKEN, fake.factory).post("Hello", image=PostImage(PNG, "image/png", "alt"))
         self.assertEqual(result.external_id, "t-999")
-        upload, tweet = fake.calls
+        upload, metadata, tweet = fake.calls
+        self.assertEqual(metadata.url.path, "/2/media/metadata")
         self.assertEqual(upload.url.path, "/2/media/upload")
         self.assertEqual(upload.headers["authorization"], f"Bearer {TOKEN}")
         self.assertIn(b'name="media_category"', upload.content)
@@ -122,8 +123,8 @@ class LiveImageFlowTests(LiveBase):
         item = self.post_now(entry)
         client.close()
         self.assertEqual((item.status, item.external_id), ("published", "t-999"))
-        self.assertEqual([c.url.path for c in fake.calls], ["/2/media/upload", "/2/tweets"])
-        self.assertEqual(json.loads(fake.calls[1].content)["media"], {"media_ids": ["m-123"]})
+        self.assertEqual([c.url.path for c in fake.calls], ["/2/media/upload", "/2/media/metadata", "/2/tweets"])
+        self.assertEqual(json.loads(fake.calls[2].content)["media"], {"media_ids": ["m-123"]})
 
     def test_image_failure_is_logged_plainly_and_nothing_is_posted(self) -> None:
         fake = FakeX()

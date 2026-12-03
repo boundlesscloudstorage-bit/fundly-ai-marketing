@@ -18,6 +18,7 @@ from app.services.x_connection import XConnectionError, XConnectionService
 LOGGER = logging.getLogger("fundly.x")
 TWEETS_URL = "https://api.x.com/2/tweets"
 MEDIA_URL = "https://api.x.com/2/media/upload"
+MEDIA_METADATA_URL = "https://api.x.com/2/media/metadata"
 
 _REASONS = {
     401: "X rejected the saved login. Reconnect X.",
@@ -53,6 +54,23 @@ class XPoster:
         except (ValueError, KeyError, TypeError) as error:
             raise PostRejected("Image upload failed: X returned no media id.") from error
 
+    def _attach_alt_text(self, client: httpx.Client, token: str, media_id: str, alt_text: str) -> None:
+        """Best effort: a missing description must never block a post the person already approved."""
+        text = " ".join(alt_text.split())[:1000]
+        if not text:
+            return
+        try:
+            response = client.post(
+                MEDIA_METADATA_URL,
+                json={"id": media_id, "metadata": {"alt_text": {"text": text}}},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        except httpx.HTTPError as error:
+            LOGGER.warning("X alt text request failed: %s", type(error).__name__)
+            return
+        if response.status_code not in (200, 201):
+            LOGGER.warning("X alt text rejected: HTTP %s", response.status_code)
+
     def post(self, text: str, image: PostImage | None = None, reply_to: str | None = None) -> PostResult:
         try:
             token = self._token()
@@ -65,7 +83,9 @@ class XPoster:
             with self._client_factory() as client:
                 if image is not None:
                     # If the upload fails nothing is posted; if the post fails the unused upload just expires.
-                    body["media"] = {"media_ids": [self._upload_image(client, token, image)]}
+                    media_id = self._upload_image(client, token, image)
+                    self._attach_alt_text(client, token, media_id, image.alt_text)
+                    body["media"] = {"media_ids": [media_id]}
                 response = client.post(TWEETS_URL, json=body, headers={"Authorization": f"Bearer {token}"})
         except httpx.HTTPError as error:
             LOGGER.warning("X post request failed: %s", type(error).__name__)
