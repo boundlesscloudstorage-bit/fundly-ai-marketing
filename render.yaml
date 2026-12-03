@@ -5,6 +5,7 @@ services:
     name: fundly-api
     runtime: docker
     plan: free
+    region: frankfurt                # close to the Supabase database (Ireland)
     dockerfilePath: ./api/Dockerfile
     dockerContext: ./api
     healthCheckPath: /health
