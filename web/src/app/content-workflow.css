@@ -38,3 +38,4 @@ a.secondary-action{display:inline-flex;align-items:center;text-decoration:none}
 :root[data-theme="dark"] .delete-confirm{background:#3a272b;border-color:#5a3a3f}
 :root[data-theme="dark"] .delete-confirm>span{color:#f0aaa5}
 :root[data-theme="dark"] .secondary-action.danger,:root[data-theme="dark"] .secondary-action.danger-quiet{color:#f0aaa5}
+.saved-draft-edit .workflow-field textarea{min-height:120px}
