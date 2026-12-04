@@ -888,25 +888,17 @@ export function setLinkTracking(enabled: boolean): Promise<LinkTrackingStatus> {
   return requestApiData("/api/link-tracking", isLinkTrackingStatus, { method: "POST", body: { enabled } });
 }
 
-// ---- Scheduler presence (served by the dashboard Worker; absent when running against the local API) ----
+// ---- Scheduler memory (served by the dashboard Worker; absent when running against the local API) ----
 export type SchedulerState = {
-  here: boolean;
-  away: boolean;
-  away_until: string | null;
   scheduled_count: number;
   waiting_count: number;
   next_due: string | null;
+  refreshed_at: string | null;
   last_run: { at: string; ok: boolean; reason?: string; status?: number } | null;
 };
 
 export function isSchedulerState(value: unknown): value is SchedulerState {
-  return (
-    isRecord(value) &&
-    isBoolean(value.here) &&
-    isBoolean(value.away) &&
-    isNumber(value.scheduled_count) &&
-    isNumber(value.waiting_count)
-  );
+  return isRecord(value) && isNumber(value.scheduled_count) && isNumber(value.waiting_count);
 }
 
 export type PublishSchedule = { will_run: boolean; due_times: string[] };
@@ -927,10 +919,16 @@ export async function getSchedulerState(signal?: AbortSignal): Promise<Scheduler
   return isSchedulerState(payload) ? payload : null;
 }
 
-export function sendSchedulerHeartbeat(dueTimes: string[] | null): Promise<SchedulerState> {
-  return requestApiData("/api/_presence", isSchedulerState, { method: "POST", body: dueTimes ? { due_times: dueTimes } : {} });
+/** Give the scheduler the current list of due times so it knows when to wake up. */
+export function syncSchedulerSchedule(dueTimes: string[]): Promise<SchedulerState> {
+  return requestApiData("/api/_sync", isSchedulerState, { method: "POST", body: { due_times: dueTimes } });
 }
 
-export function setAwayMode(hours: number, dueTimes: string[] | null): Promise<SchedulerState> {
-  return requestApiData("/api/_away", isSchedulerState, { method: "POST", body: dueTimes ? { hours, due_times: dueTimes } : { hours } });
+/** Same as syncSchedulerSchedule, but survives the page closing. */
+export function beaconSchedulerSchedule(dueTimes: string[]): void {
+  try {
+    navigator.sendBeacon(`${API_BASE_URL}/api/_sync`, new Blob([JSON.stringify({ due_times: dueTimes })], { type: "application/json" }));
+  } catch {
+    // best effort; the 6-hour safety check covers a missed update
+  }
 }
