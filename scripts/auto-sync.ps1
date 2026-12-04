@@ -3,6 +3,9 @@
 #     (never touches main, your current branch, or your staged files).
 #  2. Pulls newer work from GitHub into main, only when it is safe
 #     (you are on main, nothing unsaved, and it is a plain fast-forward).
+#  3. Publishes finished commits: when main has commits that GitHub does not, it pushes them (a plain push,
+#     never forced). Pushing main is what makes Render and Cloudflare deploy the app, so only commits made on
+#     purpose go out; unfinished work stays on the "autosave" branch.
 # If the computer is offline it quietly does nothing and tries again later.
 
 $ErrorActionPreference = "Continue"
@@ -41,6 +44,21 @@ try {
             git merge --ff-only origin/main --quiet 2> $null
             if ($LASTEXITCODE -eq 0) { Log "pulled $behind new commit(s) from GitHub main" }
             else { Log "pull needs attention (main and GitHub have diverged) - ask Claude" }
+        }
+    }
+
+    # ---- Publish: send finished commits on main to GitHub (this starts the deploys) ----
+    if ($branch -eq "main" -and -not $busy) {
+        $ahead = [int](git rev-list --count origin/main..HEAD)
+        if ($ahead -gt 0) {
+            git merge-base --is-ancestor origin/main HEAD
+            if ($LASTEXITCODE -eq 0) {
+                git push origin main --quiet 2> $null
+                if ($LASTEXITCODE -eq 0) { Log "published $ahead commit(s) to GitHub main (deploys start now)" }
+                else { Log "publish failed - will retry on the next run" }
+            } else {
+                Log "not published: main and GitHub have diverged - ask Claude"
+            }
         }
     }
 
