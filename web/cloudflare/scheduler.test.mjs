@@ -1,20 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runScheduler } from "../worker/scheduler.js";
-import { handleStateRoute, readState, writeState, GRACE_MS } from "../worker/state.js";
+import { refreshDueList, runScheduler } from "../worker/scheduler.js";
+import { handleStateRoute, readState, REFRESH_AFTER_MS } from "../worker/state.js";
 import worker from "../worker/index.js";
 
 const NOW = Date.parse("2026-12-03T12:00:00Z");
 const HOUR = 3_600_000;
+const due = new Date(NOW - 5 * 60_000).toISOString();
+const later = new Date(NOW + 5 * HOUR).toISOString();
 
-function kv() {
-  const map = new Map();
-  return { map, get: async (key) => map.get(key) ?? null, put: async (key, value) => void map.set(key, value) };
-}
 function makeEnv(state) {
-  const store = kv();
-  const env = { STATE: store, API_ORIGIN: "https://api.example.com", API_ACCESS_KEY: "secret-key" };
-  if (state) store.map.set("state", JSON.stringify(state));
+  const map = new Map();
+  const env = {
+    STATE: { get: async (key) => map.get(key) ?? null, put: async (key, value) => void map.set(key, value) },
+    API_ORIGIN: "https://api.example.com",
+    API_ACCESS_KEY: "secret-key",
+  };
+  if (state) map.set("state", JSON.stringify(state));
   return env;
 }
 function apiFetcher({ health = true, schedule = [] } = {}) {
@@ -28,37 +30,16 @@ function apiFetcher({ health = true, schedule = [] } = {}) {
   };
   return { fetcher, calls };
 }
-const due = new Date(NOW - 5 * 60_000).toISOString();
-const later = new Date(NOW + 5 * HOUR).toISOString();
+const paths = (calls) => calls.map((call) => call.url.replace("https://api.example.com", ""));
+const fresh = (extra) => ({ refreshed_at: NOW - HOUR, ...extra });
 
-test("does nothing, and makes no network call, when you are not here and not away", async () => {
-  const env = makeEnv({ presence_until: NOW - 1, away_until: 0, due_times: [due] });
-  const { fetcher, calls } = apiFetcher();
-  const result = await runScheduler(env, fetcher, NOW);
-  assert.equal(result.ran, false);
-  assert.equal(calls.length, 0);
-});
-
-test("does nothing with no saved state at all", async () => {
-  const { fetcher, calls } = apiFetcher();
-  assert.equal((await runScheduler(makeEnv(), fetcher, NOW)).ran, false);
-  assert.equal(calls.length, 0);
-});
-
-test("when you are here but nothing is due yet, the API is left asleep", async () => {
-  const env = makeEnv({ presence_until: NOW + GRACE_MS, away_until: 0, due_times: [later] });
-  const { fetcher, calls } = apiFetcher();
-  assert.equal((await runScheduler(env, fetcher, NOW)).ran, false);
-  assert.equal(calls.length, 0);
-});
-
-test("when you are here and a post is due, it wakes the API, runs, and refreshes the list", async () => {
-  const env = makeEnv({ presence_until: NOW + GRACE_MS, away_until: 0, due_times: [due] });
+test("a due post is sent even when nobody is logged in", async () => {
+  const env = makeEnv(fresh({ due_times: [due] }));
   const { fetcher, calls } = apiFetcher({ schedule: [later] });
   const result = await runScheduler(env, fetcher, NOW);
   assert.equal(result.ran, true);
   assert.equal(result.ok, true);
-  assert.deepEqual(calls.map((call) => call.url.replace("https://api.example.com", "")), ["/health", "/api/publishing/run", "/api/publishing/schedule"]);
+  assert.deepEqual(paths(calls), ["/health", "/api/publishing/run", "/api/publishing/schedule"]);
   assert.equal(calls[1].method, "POST");
   assert.equal(calls[1].key, "secret-key");
   const saved = await readState(env);
@@ -66,24 +47,43 @@ test("when you are here and a post is due, it wakes the API, runs, and refreshes
   assert.equal(saved.last_run.ok, true);
 });
 
-test("away mode runs while a post is due, and the finished post stops causing wake-ups", async () => {
-  const env = makeEnv({ presence_until: 0, away_until: NOW + 8 * HOUR, due_times: [due] });
-  const first = apiFetcher({ schedule: [] });
-  assert.equal((await runScheduler(env, first.fetcher, NOW)).ran, true);
-  const second = apiFetcher();
-  assert.equal((await runScheduler(env, second.fetcher, NOW + 600_000)).ran, false);
-  assert.equal(second.calls.length, 0);
+test("nothing due: no network call at all, so the API stays asleep", async () => {
+  const env = makeEnv(fresh({ due_times: [later] }));
+  const { fetcher, calls } = apiFetcher();
+  const result = await runScheduler(env, fetcher, NOW);
+  assert.equal(result.ran, false);
+  assert.equal(calls.length, 0);
 });
 
-test("away mode that has ended does nothing, even with posts waiting", async () => {
-  const env = makeEnv({ presence_until: 0, away_until: NOW - 1, due_times: [due] });
+test("an empty list that was confirmed recently also leaves the API asleep", async () => {
+  const env = makeEnv(fresh({ due_times: [] }));
   const { fetcher, calls } = apiFetcher();
   assert.equal((await runScheduler(env, fetcher, NOW)).ran, false);
   assert.equal(calls.length, 0);
 });
 
+test("once the list is older than 6 hours, one safety check refreshes it without posting", async () => {
+  const env = makeEnv({ due_times: [later], refreshed_at: NOW - REFRESH_AFTER_MS - 1 });
+  const { fetcher, calls } = apiFetcher({ schedule: [later] });
+  const result = await runScheduler(env, fetcher, NOW);
+  assert.equal(result.ran, false);
+  assert.deepEqual(paths(calls), ["/health", "/api/publishing/schedule"]);
+  assert.equal((await readState(env)).refreshed_at, NOW);
+  const again = apiFetcher();
+  await runScheduler(env, again.fetcher, NOW + 600_000);
+  assert.equal(again.calls.length, 0);
+});
+
+test("a finished post stops causing wake-ups", async () => {
+  const env = makeEnv(fresh({ due_times: [due] }));
+  await runScheduler(env, apiFetcher({ schedule: [] }).fetcher, NOW);
+  const next = apiFetcher();
+  assert.equal((await runScheduler(env, next.fetcher, NOW + 600_000)).ran, false);
+  assert.equal(next.calls.length, 0);
+});
+
 test("if the API will not wake, nothing is posted and the failure is recorded", async () => {
-  const env = makeEnv({ presence_until: NOW + GRACE_MS, away_until: 0, due_times: [due] });
+  const env = makeEnv(fresh({ due_times: [due] }));
   const { fetcher, calls } = apiFetcher({ health: false });
   const result = await runScheduler(env, fetcher, NOW);
   assert.equal(result.ok, false);
@@ -91,39 +91,39 @@ test("if the API will not wake, nothing is posted and the failure is recorded", 
   assert.equal((await readState(env)).last_run.reason, "API did not wake");
 });
 
-test("heartbeat records presence and sanitises the due times", async () => {
+test("missing settings or storage do nothing", async () => {
+  const { fetcher, calls } = apiFetcher();
+  const env = makeEnv(fresh({ due_times: [due] }));
+  delete env.API_ACCESS_KEY;
+  assert.equal((await runScheduler(env, fetcher, NOW)).ran, false);
+  assert.equal((await runScheduler({ API_ORIGIN: "x", API_ACCESS_KEY: "y" }, fetcher, NOW)).ran, false);
+  assert.equal(calls.length, 0);
+});
+
+test("the dashboard sends the due list, which is cleaned and sorted", async () => {
   const env = makeEnv();
-  const request = new Request("https://dash.example.com/api/_presence", {
+  const request = new Request("https://dash.example.com/api/_sync", {
     method: "POST",
     body: JSON.stringify({ due_times: [later, "not a date", 42, due] }),
   });
-  const response = await handleStateRoute({ request, env, now: NOW });
-  const body = await response.json();
-  assert.equal(body.here, true);
+  const body = await (await handleStateRoute({ request, env, now: NOW })).json();
   assert.equal(body.scheduled_count, 2);
+  assert.equal(body.waiting_count, 1);
   const saved = await readState(env);
-  assert.equal(saved.presence_until, NOW + GRACE_MS);
   assert.deepEqual(saved.due_times, [due, later]);
+  assert.equal(saved.refreshed_at, NOW);
 });
 
-test("away mode is set in hours, capped at one week, and 0 cancels it", async () => {
-  const env = makeEnv();
-  const call = async (hours) =>
-    (await handleStateRoute({ request: new Request("https://d.example.com/api/_away", { method: "POST", body: JSON.stringify({ hours }) }), env, now: NOW })).json();
-  assert.equal((await call(8)).away, true);
-  assert.equal((await readState(env)).away_until, NOW + 8 * HOUR);
-  await call(100000);
-  assert.equal((await readState(env)).away_until, NOW + 168 * HOUR);
-  assert.equal((await call(0)).away, false);
-  assert.equal((await readState(env)).away_until, 0);
+test("a sync without a list changes nothing", async () => {
+  const env = makeEnv(fresh({ due_times: [later] }));
+  await handleStateRoute({ request: new Request("https://d.example.com/api/_sync", { method: "POST", body: "{}" }), env, now: NOW });
+  assert.deepEqual((await readState(env)).due_times, [later]);
 });
 
-test("state route refuses wrong methods and reports missing storage", async () => {
+test("state routes refuse wrong methods and report missing storage", async () => {
   const env = makeEnv();
-  const get = await handleStateRoute({ request: new Request("https://d.example.com/api/_presence"), env, now: NOW });
-  assert.equal(get.status, 405);
-  const none = await handleStateRoute({ request: new Request("https://d.example.com/api/_state"), env: {}, now: NOW });
-  assert.equal(none.status, 503);
+  assert.equal((await handleStateRoute({ request: new Request("https://d.example.com/api/_sync"), env, now: NOW })).status, 405);
+  assert.equal((await handleStateRoute({ request: new Request("https://d.example.com/api/_state"), env: {}, now: NOW })).status, 503);
   assert.equal(await handleStateRoute({ request: new Request("https://d.example.com/api/drafts"), env, now: NOW }), null);
 });
 
@@ -133,8 +133,7 @@ test("worker sends state routes to itself and everything else to the API proxy",
   let proxied;
   globalThis.fetch = async (url) => ((proxied = String(url)), new Response("{}", { status: 200 }));
   try {
-    const state = await worker.fetch(new Request("https://d.example.com/api/_state"), env);
-    assert.equal(state.status, 200);
+    assert.equal((await worker.fetch(new Request("https://d.example.com/api/_state"), env)).status, 200);
     assert.equal(proxied, undefined);
     await worker.fetch(new Request("https://d.example.com/api/drafts"), env);
     assert.equal(proxied, "https://api.example.com/api/drafts");
@@ -144,9 +143,55 @@ test("worker sends state routes to itself and everything else to the API proxy",
   }
 });
 
-test("cron entry point runs the scheduler without error when nothing is needed", async () => {
-  const env = makeEnv();
+test("the cron entry point runs the scheduler", async () => {
+  const env = makeEnv(fresh({ due_times: [] }));
   let waited;
   await worker.scheduled({}, env, { waitUntil: (promise) => (waited = promise) });
   assert.equal((await waited).ran, false);
+});
+
+test("changing something through the dashboard refreshes the saved list at once, so you can log out immediately", async () => {
+  const env = { ...makeEnv(fresh({ due_times: [] })), ASSETS: { fetch: async () => new Response("asset") } };
+  const original = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, init = {}) => {
+    seen.push(`${init.method ?? "GET"} ${String(url).replace("https://api.example.com", "")}`);
+    if (String(url).endsWith("/api/publishing/schedule")) return Response.json({ will_run: true, due_times: [later] });
+    return Response.json({ id: "calendar-1" }, { status: 201 });
+  };
+  const waits = [];
+  const ctx = { waitUntil: (promise) => waits.push(promise) };
+  try {
+    await worker.fetch(new Request("https://d.example.com/api/drafts", { method: "GET" }), env, ctx);
+    assert.equal(waits.length, 0); // reading never triggers a refresh
+    await worker.fetch(new Request("https://d.example.com/api/calendar", { method: "POST", body: "{}" }), env, ctx);
+    assert.equal(waits.length, 1);
+    await Promise.all(waits);
+    assert.deepEqual((await readState(env)).due_times, [later]);
+    assert.ok(seen.includes("GET /api/publishing/schedule"));
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a failed change does not refresh the list", async () => {
+  const env = { ...makeEnv(fresh({ due_times: [] })), ASSETS: { fetch: async () => new Response("asset") } };
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ detail: "no" }, { status: 422 });
+  const waits = [];
+  try {
+    await worker.fetch(new Request("https://d.example.com/api/calendar", { method: "POST", body: "{}" }), env, { waitUntil: (p) => waits.push(p) });
+    assert.equal(waits.length, 0);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("refreshDueList keeps the old list when the API cannot be reached", async () => {
+  const env = makeEnv(fresh({ due_times: [later] }));
+  const broken = async () => {
+    throw new Error("down");
+  };
+  assert.equal(await refreshDueList(env, broken, NOW), false);
+  assert.deepEqual((await readState(env)).due_times, [later]);
 });

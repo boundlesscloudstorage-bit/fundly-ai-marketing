@@ -1,17 +1,16 @@
-// "Is the owner here?" memory for the scheduler, kept in one Cloudflare KV key (binding STATE).
+// The scheduler's memory, kept in one Cloudflare KV key (binding STATE):
+//   due_times     when your scheduled X posts are due (sent by the dashboard, refreshed after each run)
+//   refreshed_at  when that list was last confirmed
+//   last_run      what the last scheduler run did
 //
-//   presence_until  set by the dashboard heartbeat while you are logged in and the page is open
-//   away_until      set by "Away mode" so scheduled posts still go out while you are gone
-//   due_times       when your scheduled X posts are due (sent by the dashboard, refreshed after each run)
-//
-// The scheduler only wakes the API when you are here (or away mode is on) AND something is due.
+// The scheduler wakes the API only when a post in that list is due, whether or not you are logged in.
+// The list is updated whenever you use the dashboard, after every run, and by a safety check every 6 hours.
 
 export const STATE_KEY = "state";
-export const GRACE_MS = 30 * 60 * 1000; // stay active this long after the last heartbeat
-export const MAX_AWAY_HOURS = 168; // one week
 export const MAX_DUE_TIMES = 50;
+export const REFRESH_AFTER_MS = 6 * 60 * 60 * 1000;
 
-const EMPTY = { presence_until: 0, away_until: 0, due_times: [], last_run: null };
+const EMPTY = { due_times: [], refreshed_at: 0, last_run: null };
 
 function toNumber(value) {
   return Number.isFinite(value) ? value : 0;
@@ -23,9 +22,8 @@ export async function readState(env) {
     if (!raw) return { ...EMPTY };
     const parsed = JSON.parse(raw);
     return {
-      presence_until: toNumber(parsed.presence_until),
-      away_until: toNumber(parsed.away_until),
       due_times: Array.isArray(parsed.due_times) ? cleanDueTimes(parsed.due_times) : [],
+      refreshed_at: toNumber(parsed.refreshed_at),
       last_run: parsed.last_run && typeof parsed.last_run === "object" ? parsed.last_run : null,
     };
   } catch {
@@ -49,32 +47,21 @@ export function cleanDueTimes(values) {
   return times.sort();
 }
 
-export function isHere(state, now) {
-  return now < state.presence_until;
-}
-
-export function isAway(state, now) {
-  return now < state.away_until;
-}
-
 export function dueNow(state, now) {
   return state.due_times.some((time) => Date.parse(time) <= now);
 }
 
-/** True only when the owner is here (or away mode is on) and at least one post is due. */
-export function shouldRun(state, now) {
-  return (isHere(state, now) || isAway(state, now)) && dueNow(state, now);
+export function needsRefresh(state, now) {
+  return now - state.refreshed_at >= REFRESH_AFTER_MS;
 }
 
 export function describe(state, now) {
-  const upcoming = state.due_times.filter((time) => Date.parse(time) > now);
+  const waiting = state.due_times.filter((time) => Date.parse(time) <= now).length;
   return {
-    here: isHere(state, now),
-    away: isAway(state, now),
-    away_until: isAway(state, now) ? new Date(state.away_until).toISOString() : null,
     scheduled_count: state.due_times.length,
-    waiting_count: state.due_times.length - upcoming.length,
+    waiting_count: waiting,
     next_due: state.due_times.length ? state.due_times[0] : null,
+    refreshed_at: state.refreshed_at ? new Date(state.refreshed_at).toISOString() : null,
     last_run: state.last_run,
   };
 }
@@ -91,29 +78,23 @@ async function readJson(request) {
 
 const json = (body, status = 200) => Response.json(body, { status });
 
-/** Handles /api/_presence, /api/_away and /api/_state. Returns null for any other path. */
+/** Handles /api/_sync (dashboard sends the due list) and /api/_state. Returns null for any other path. */
 export async function handleStateRoute({ request, env, now = Date.now() }) {
   const { pathname } = new URL(request.url);
-  if (!["/api/_presence", "/api/_away", "/api/_state"].includes(pathname)) return null;
+  if (!["/api/_sync", "/api/_state"].includes(pathname)) return null;
   if (!env.STATE) return json({ detail: "Scheduler storage is not set up yet." }, 503);
 
   const state = await readState(env);
-
   if (pathname === "/api/_state") {
     if (request.method !== "GET") return json({ detail: "Method not allowed." }, 405);
     return json(describe(state, now));
   }
   if (request.method !== "POST") return json({ detail: "Method not allowed." }, 405);
   const body = await readJson(request);
-  if (Array.isArray(body.due_times)) state.due_times = cleanDueTimes(body.due_times);
-
-  if (pathname === "/api/_presence") {
-    state.presence_until = now + GRACE_MS;
-  } else {
-    const hours = Math.min(Math.max(Number(body.hours) || 0, 0), MAX_AWAY_HOURS);
-    state.away_until = hours > 0 ? now + hours * 3_600_000 : 0;
-    if (hours > 0) state.presence_until = Math.max(state.presence_until, now + GRACE_MS);
+  if (Array.isArray(body.due_times)) {
+    state.due_times = cleanDueTimes(body.due_times);
+    state.refreshed_at = now;
+    await writeState(env, state);
   }
-  await writeState(env, state);
   return json(describe(state, now));
 }
