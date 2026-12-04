@@ -8,12 +8,12 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.database import SessionFactory, get_session
-from app.db_models import CalendarRecord, CampaignRecord, DraftRecord
+from app.db_models import CalendarRecord, CampaignRecord, DraftRecord, PublishLogRecord
 from app.mock_data import CONTENT, OVERVIEW
 from app.models import (
     Campaign,
@@ -155,26 +155,23 @@ def get_overview(
     campaign_repository: CampaignRepository = Depends(_get_campaign_repository),
     calendar_repository: CalendarRepository = Depends(_get_calendar_repository),
 ) -> OverviewResponse:
-    """Return persisted campaign/calendar counts alongside demo-only estimates."""
+    """Return real counts from the workspace: campaigns, scheduled content, drafts waiting and posts published."""
     campaigns = campaign_repository.list(session)
     calendar_entries = calendar_repository.list(session)
+    drafts_waiting = session.scalar(select(func.count()).select_from(DraftRecord).where(DraftRecord.status == "draft")) or 0
+    published = session.scalar(
+        select(func.count()).select_from(PublishLogRecord).where(PublishLogRecord.mode == "live", PublishLogRecord.status == "published")
+    ) or 0
     overview = {
-        **OVERVIEW,
+        "brand_id": OVERVIEW["brand_id"],
+        "brand_name": OVERVIEW["brand_name"],
         "period": current_period(),
+        "is_demo": False,
         "metrics": [
-            {
-                "label": "Active campaigns",
-                "value": f"{len(campaigns):02d}",
-                "change": "Persisted locally",
-                "is_demo": False,
-            },
-            {
-                "label": "Scheduled content",
-                "value": str(len(calendar_entries)),
-                "change": "Local planning entries",
-                "is_demo": False,
-            },
-            *OVERVIEW["metrics"][2:],
+            {"label": "Active campaigns", "value": f"{len(campaigns):02d}", "change": "Planned and running", "is_demo": False},
+            {"label": "Scheduled content", "value": str(len(calendar_entries)), "change": "On the content calendar", "is_demo": False},
+            {"label": "Drafts to approve", "value": str(drafts_waiting), "change": "Saved but not yet approved", "is_demo": False},
+            {"label": "Posts published", "value": str(published), "change": "Live on X", "is_demo": False},
         ],
     }
     return OverviewResponse.model_validate(overview)

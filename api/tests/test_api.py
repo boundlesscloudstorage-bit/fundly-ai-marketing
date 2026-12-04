@@ -94,17 +94,21 @@ class DemoApiTests(unittest.TestCase):
             command.upgrade(config, "head")
             self.assertIn("drafts", inspect(connection).get_table_names())
 
-    def test_overview_is_validated_and_marked_demo(self) -> None:
+    def test_overview_shows_only_real_numbers(self) -> None:
         response = self.client.get("/api/dashboard/overview")
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertEqual(payload["brand_id"], "fundly")
-        self.assertTrue(payload["is_demo"])
+        self.assertFalse(payload["is_demo"])
         self.assertEqual(payload["metrics"][0]["value"], "03")
         self.assertEqual(payload["metrics"][1]["value"], "2")
-        self.assertFalse(payload["metrics"][0]["is_demo"])
-        self.assertFalse(payload["metrics"][1]["is_demo"])
-        self.assertTrue(all(metric["is_demo"] for metric in payload["metrics"][2:]))
+        self.assertEqual(
+            [metric["label"] for metric in payload["metrics"]],
+            ["Active campaigns", "Scheduled content", "Drafts to approve", "Posts published"],
+        )
+        self.assertEqual(payload["metrics"][3]["value"], "0")
+        self.assertFalse(any(metric["is_demo"] for metric in payload["metrics"]))
+        self.assertNotIn("Engagement rate", [metric["label"] for metric in payload["metrics"]])
 
     def test_overview_counts_reflect_persisted_campaign_and_calendar_entries(self) -> None:
         campaign = self.client.post(

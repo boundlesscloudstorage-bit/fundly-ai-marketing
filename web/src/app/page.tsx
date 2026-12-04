@@ -7,7 +7,6 @@ import {
   isActivityListResponse,
   isCalendarListResponse,
   isCampaignListResponse,
-  isContentListResponse,
   isOverviewResponse,
   rescheduleCalendarEntry,
   unscheduleCalendarEntry,
@@ -18,8 +17,6 @@ import {
   type CampaignListResponse,
   type CalendarEntry,
   type CalendarListResponse,
-  type ContentItem,
-  type ContentListResponse,
   type Metric,
   type OverviewResponse,
 } from "@/lib/api";
@@ -103,7 +100,7 @@ function MetricCard({ metric, index }: { metric: Metric; index: number }) {
       <div className="stat-top"><span>{metric.label}</span><span className={`stat-icon ${visual.tone}`}>{visual.icon}</span></div>
       <div className="stat-value">{metric.value}</div>
       <div className="stat-change"><span>↗</span> {metric.change}</div>
-      <span className="metric-caption">{metric.is_demo ? "DEMO METRIC" : "METRIC"}</span>
+      {metric.is_demo && <span className="metric-caption">SAMPLE</span>}
     </article>
   );
 }
@@ -210,21 +207,9 @@ function CalendarPost({ item, onUpdated, onRemoved, startEditing = false }: { it
   );
 }
 
-function ContentDraft({ item }: { item: ContentItem }) {
-  const color = contentColor(item.channel);
-  return (
-    <article className="draft-card">
-      <div className="draft-head"><span className={`draft-icon ${color}`}>{color === "pink" ? "◎" : color === "blue" ? "in" : "✉"}</span><span className="draft-type">{item.is_ai_generated_example ? "SAMPLE AI DRAFT" : "DRAFT"} · {item.channel.toUpperCase()}</span><span className="draft-menu">···</span></div>
-      <h3>{item.title}</h3><p>{item.body}</p>
-      <div className="draft-footer"><span className="tone-tag"><i />{item.is_ai_generated_example ? "AI example" : "Demo content"}</span><span className="draft-type">SAMPLE ONLY</span></div>
-    </article>
-  );
-}
-
 export default function Home() {
   const [overview, setOverview] = useState<ApiResource<OverviewResponse>>({ status: "loading" });
   const [campaigns, setCampaigns] = useState<ApiResource<CampaignListResponse>>({ status: "loading" });
-  const [content, setContent] = useState<ApiResource<ContentListResponse>>({ status: "loading" });
   const [calendar, setCalendar] = useState<ApiResource<CalendarListResponse>>({ status: "loading" });
   const [activity, setActivity] = useState<ApiResource<ActivityListResponse>>({ status: "loading" });
   const [activityFilter, setActivityFilter] = useState<"all" | ActivityItem["kind"]>("all");
@@ -339,7 +324,6 @@ export default function Home() {
 
     load("/api/dashboard/overview", isOverviewResponse, setOverview);
     load("/api/campaigns", isCampaignListResponse, setCampaigns);
-    load("/api/content", isContentListResponse, setContent);
     load("/api/calendar", isCalendarListResponse, setCalendar);
     load("/api/dashboard/activity", isActivityListResponse, setActivity);
 
@@ -364,17 +348,13 @@ export default function Home() {
   const canGoNext = selectedMonthIndex >= 0 && selectedMonthIndex < calendarMonths.length - 1;
   const gridMonth = calendarMonthFilter === "all" ? calendarMonths[0] : calendarMonthFilter;
   const gridDays = gridMonth ? monthGrid(gridMonth) : [];
-  const draftContent = content.status === "success"
-    ? content.data.items.filter((item) => item.status.toLowerCase() === "draft" && `${item.title} ${item.body} ${item.channel}`.toLowerCase().includes(searchQuery.toLowerCase()))
-    : [];
   const visibleActivity = activity.status === "success" && activityFilter !== "all"
     ? activity.data.items.filter((item) => item.kind === activityFilter && `${item.title} ${item.detail}`.toLowerCase().includes(searchQuery.toLowerCase()))
     : activity.status === "success" ? activity.data.items.filter((item) => `${item.title} ${item.detail}`.toLowerCase().includes(searchQuery.toLowerCase())) : [];
-  const resourceErrors = [overview, campaigns, content, calendar, activity].filter((resource): resource is { status: "error"; message: string } => resource.status === "error");
+  const resourceErrors = [overview, campaigns, calendar, activity].filter((resource): resource is { status: "error"; message: string } => resource.status === "error");
   const workspaceCounts = [
     { label: "Campaigns", value: campaigns.status === "success" ? campaigns.data.total : "–" },
     { label: "Calendar entries", value: calendar.status === "success" ? calendar.data.total : "–" },
-    { label: "Sample content", value: content.status === "success" ? content.data.total : "–" },
     { label: "Activity events", value: activity.status === "success" ? activity.data.total : "–" },
   ];
 
@@ -383,7 +363,6 @@ export default function Home() {
       exported_at: new Date().toISOString(),
       campaigns: campaigns.status === "success" ? campaigns.data.items : [],
       calendar: calendar.status === "success" ? calendar.data.items : [],
-      content: content.status === "success" ? content.data.items : [],
       activity: activity.status === "success" ? activity.data.items : [],
     };
     const rows = payload.activity.map((item) => ({ type: item.kind, title: item.title, detail: item.detail, occurred_at: item.occurred_at }));
@@ -401,11 +380,9 @@ export default function Home() {
     <div className="app-shell">
       <Sidebar campaignCount={campaignCount} brandName={brandName} />
       <main className="main-content" id="overview">
-        <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <strong>{overview.status === "success" ? overview.data.period : "Overview"}</strong></div><div className="topbar-right"><ThemeToggle /><button type="button" className="refresh-button" onClick={retry}>↻ Refresh</button><span className="demo-pill"><i /> DEMO DATA</span><button type="button" className="icon-button" aria-label="Notifications" aria-expanded={showNotifications} onClick={() => setShowNotifications((value) => !value)}>♧<i /></button><span className="top-avatar">{operatorInitials()}</span></div>{showNotifications && <div className="notifications-panel" role="dialog" aria-label="Notifications"><div className="notifications-heading"><strong>Notifications</strong><button type="button" onClick={() => setShowNotifications(false)} aria-label="Close notifications">×</button></div>{resourceErrors.map((resource, index) => <p className="notification-error" key={`error-${index}`}>API request needs attention: {resource.message}</p>)}{activity.status === "success" && activity.data.items.slice(0, 4).map((item) => <a href="#activity" className="notification-item" key={item.id} onClick={() => setShowNotifications(false)}><span className={`activity-dot ${item.kind}`} /><span><strong>{item.title}</strong><small>{item.detail}</small></span></a>)}{resourceErrors.length === 0 && (activity.status !== "success" || activity.data.items.length === 0) && <p className="notification-empty">No new notifications.</p>}</div>}</header>
+        <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <strong>{overview.status === "success" ? overview.data.period : "Overview"}</strong></div><div className="topbar-right"><ThemeToggle /><button type="button" className="refresh-button" onClick={retry}>↻ Refresh</button><button type="button" className="icon-button" aria-label="Notifications" aria-expanded={showNotifications} onClick={() => setShowNotifications((value) => !value)}>♧<i /></button><span className="top-avatar">{operatorInitials()}</span></div>{showNotifications && <div className="notifications-panel" role="dialog" aria-label="Notifications"><div className="notifications-heading"><strong>Notifications</strong><button type="button" onClick={() => setShowNotifications(false)} aria-label="Close notifications">×</button></div>{resourceErrors.map((resource, index) => <p className="notification-error" key={`error-${index}`}>API request needs attention: {resource.message}</p>)}{activity.status === "success" && activity.data.items.slice(0, 4).map((item) => <a href="#activity" className="notification-item" key={item.id} onClick={() => setShowNotifications(false)}><span className={`activity-dot ${item.kind}`} /><span><strong>{item.title}</strong><small>{item.detail}</small></span></a>)}{resourceErrors.length === 0 && (activity.status !== "success" || activity.data.items.length === 0) && <p className="notification-empty">No new notifications.</p>}</div>}</header>
         <div className="page-wrap">
           <section className="welcome-row"><div><div className="eyebrow">{now ? formatLongDate(now).toUpperCase() : "WELCOME"} <span className="welcome-spark">✦</span></div><h1>{greeting.text}{OPERATOR_NAME ? `, ${OPERATOR_NAME}` : ""} <span>{greeting.icon}</span></h1><p>Here’s what’s happening with your marketing today.</p></div><CampaignComposer onCreated={addCampaign} /></section>
-
-          <div className="demo-banner"><span className="banner-icon">✦</span><span><strong>Your workspace, ready to explore.</strong> Everything you see here is sample data. AI and social integrations aren’t connected.</span><a href="#studio">Explore the studio <span>→</span></a></div>
 
           <div className="workspace-search"><label htmlFor="workspace-search-input">Search workspace <kbd>Ctrl K</kbd></label><input ref={searchInputRef} id="workspace-search-input" type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search campaigns, drafts, or calendar entries" /><span aria-hidden="true">⌕</span><div className="workspace-actions"><button type="button" className="quick-nav-trigger" onClick={() => setShowQuickNav(true)}>Quick jump</button><button type="button" onClick={() => exportWorkspace("json")}>Export JSON</button><button type="button" onClick={() => exportWorkspace("csv")}>Export CSV</button></div></div>
 
@@ -413,7 +390,7 @@ export default function Home() {
 
           {showQuickNav && <div className="quick-nav" role="dialog" aria-modal="true" aria-label="Quick navigation"><div className="quick-nav-card"><div className="quick-nav-heading"><strong>Jump to</strong><button type="button" onClick={() => setShowQuickNav(false)} aria-label="Close quick navigation">×</button></div>{[{ label: "Campaigns", href: "#campaigns" }, { label: "Calendar", href: "#calendar" }, { label: "Activity", href: "#activity" }, { label: "Content studio", href: "#studio" }].map((item) => <a href={item.href} key={item.href} onClick={() => setShowQuickNav(false)}>{item.label}<span>→</span></a>)}</div></div>}
 
-          <section className="stats-grid" aria-label="Demo performance metrics">
+          <section className="stats-grid" aria-label="Workspace metrics">
             {overview.status === "loading" && <LoadingMetrics />}
             {overview.status === "error" && <RetryMessage message={overview.message} onRetry={retry} />}
             {overview.status === "success" && overview.data.metrics.length === 0 && <div className="resource-state">No overview metrics are available yet.</div>}
@@ -427,11 +404,10 @@ export default function Home() {
               {campaigns.status === "success" && campaigns.data.items.length === 0 && <div className="resource-state">No campaigns are available yet.</div>}
               {campaigns.status === "success" && campaigns.data.items.length > 0 && visibleCampaigns.length === 0 && <div className="resource-state">No campaigns match these filters.</div>}
               {campaigns.status === "success" && visibleCampaigns.map((campaign, index) => <CampaignRow campaign={campaign} index={index} onEdit={setEditingCampaign} key={campaign.id} />)}
-            </div><div className="panel-footnote"><span>ⓘ</span> Campaign details are demonstration data.</div></section>
+            </div>{campaigns.status === "success" && campaigns.data.items.some((campaign) => campaign.is_demo) && <div className="panel-footnote"><span>ⓘ</span> Some campaigns are starter examples. Edit or replace them with your own.</div>}</section>
 
             <section className="panel calendar-panel" id="calendar"><SectionHeading eyebrow="UP NEXT" title="On the calendar" action="View calendar" href="#calendar"/><div className="calendar-toolbar"><div className="calendar-filter"><button type="button" onClick={() => setCalendarMonthFilter(calendarMonths[selectedMonthIndex - 1])} disabled={!canGoPrevious} aria-label="Previous month">‹</button><label>Month<select value={calendarMonthFilter} onChange={(event) => setCalendarMonthFilter(event.target.value)}><option value="all">All dates</option>{calendarMonths.map((month) => <option value={month} key={month}>{new Intl.DateTimeFormat("en", { month: "long", year: "numeric" }).format(new Date(`${month}-01T12:00:00`))}</option>)}</select></label><button type="button" onClick={() => setCalendarMonthFilter(calendarMonths[selectedMonthIndex + 1])} disabled={!canGoNext} aria-label="Next month">›</button><button type="button" onClick={() => setCalendarMonthFilter(todayMonth)} className="today-button">Today</button></div><div className="calendar-view-toggle" role="group" aria-label="Calendar view"><button type="button" className={calendarView === "list" ? "active" : ""} onClick={() => setCalendarView("list")}>List</button><button type="button" className={calendarView === "grid" ? "active" : ""} onClick={() => setCalendarView("grid")}>Month</button></div></div>{calendarView === "list" ? <div className="upcoming-list">
               {calendar.status === "loading" && <div className="resource-state">Loading local calendar…</div>}
-              {content.status === "loading" && <div className="resource-state">Loading scheduled content…</div>}
               {calendar.status === "error" && <RetryMessage message={calendar.message} onRetry={retry} />}
               {calendar.status === "success" && visibleCalendar.length === 0 && <div className="resource-state">{scheduledContent.length === 0 ? "No scheduled posts are available yet." : "No posts are scheduled in this month."}</div>}
               {calendar.status === "success" && visibleCalendar.map((item) => <CalendarPost item={item} onUpdated={replaceCalendar} onRemoved={removeCalendar} startEditing={item.id === calendarFocusId} key={item.id} />)}
@@ -459,21 +435,11 @@ export default function Home() {
           <FundlyFactsPanel />
 
           <section className="studio-section" id="studio">
-            <div className="studio-intro"><div><div className="eyebrow"><span className="eyebrow-star">✦</span> YOUR CREATIVE CORNER</div><h2>Content studio</h2><p>Create a demo draft, refine it, and keep it in your workspace.</p></div></div>
+            <div className="studio-intro"><div><div className="eyebrow"><span className="eyebrow-star">✦</span> YOUR CREATIVE CORNER</div><h2>Content studio</h2><p>Create a draft, refine it, and keep it in your workspace.</p></div></div>
             <ContentWorkflow />
-            <section className="sample-api-drafts" aria-labelledby="sample-drafts-title">
-              <div className="saved-drafts-heading"><div><div className="eyebrow">CONTENT FEED</div><h3 id="sample-drafts-title">Sample content examples</h3></div></div>
-              <div className="draft-grid">
-                {content.status === "loading" && <div className="resource-state">Loading content examples…</div>}
-                {content.status === "error" && <RetryMessage message={content.message} onRetry={retry} />}
-                {content.status === "success" && draftContent.length === 0 && <div className="resource-state">No sample drafts are available from the content feed.</div>}
-                {content.status === "success" && draftContent.map((item) => <ContentDraft item={item} key={item.id} />)}
-              </div>
-              <div className="studio-disclaimer"><span>✦</span> Content feed examples are separate from saved drafts.</div>
-            </section>
           </section>
           {editingCampaign && <CampaignEditor campaign={editingCampaign} onClose={() => setEditingCampaign(null)} onUpdated={replaceCampaign} />}
-          <footer className="page-footer"><span><Mark small /> Made for meaningful momentum.</span><span>Fundly AI Marketing Agent <i>·</i> Local demo</span></footer>
+          <footer className="page-footer"><span><Mark small /> Made for meaningful momentum.</span><span>Fundly AI Marketing Agent</span></footer>
         </div>
       </main>
     </div>

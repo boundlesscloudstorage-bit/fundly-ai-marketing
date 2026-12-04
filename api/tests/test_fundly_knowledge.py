@@ -58,9 +58,13 @@ class FactsFileTests(unittest.TestCase):
             self.assertIn("another fact", text)
             self.assertNotIn("one fact", text)
 
-    def test_shipped_template_has_no_facts(self):
-        template = Path(__file__).resolve().parents[1] / "fundly_facts.md"
-        self.assertEqual(parse_facts_markdown(template.read_text(encoding="utf-8"), SourceState()), [])
+    def test_shipped_facts_file_is_clean(self):
+        """Every fact in the shipped file must pass the claims filter (none silently dropped)."""
+        shipped = Path(__file__).resolve().parents[1] / "fundly_facts.md"
+        state = SourceState()
+        facts = parse_facts_markdown(shipped.read_text(encoding="utf-8"), state)
+        self.assertEqual(state.skipped, 0)
+        self.assertTrue(all(len(fact.text) <= 300 for fact in facts))
 
 
 class ApiSourceTests(unittest.TestCase):
