@@ -79,7 +79,9 @@ from app.models import (
 )
 from app.access_control import install_access_control
 from app.services import link_tracking
-from app.services.fundly_knowledge import FundlyKnowledge
+from app.services import site_facts
+from app.services.fundly_knowledge import Fact, FundlyKnowledge
+from app.services.site_reader import SiteReader, SiteReadError
 from app.services.analytics import AnalyticsError, AnalyticsService
 from app.services.mentions import MentionError, MentionsService
 from app.services.draft_images import DraftImageService, ImageRejected
@@ -91,7 +93,7 @@ from app.models import (
     MentionSendRequest,
     MentionSendResponse,
 )
-from app.models import DraftImageInfo, DraftImageUpload, PublishLogItem, PublishNowRequest, PublishReadyResponse, PublishScheduleResponse, XConnectStartResponse, XConnectionStatus
+from app.models import DraftImageInfo, DraftImageUpload, PublishLogItem, PublishNowRequest, PublishReadyResponse, PublishScheduleResponse, SavedSiteFact, SavedSiteFactsResponse, SiteFactsSaveRequest, SiteScanRequest, SiteScanResponse, XConnectStartResponse, XConnectionStatus
 from app.services.publisher import LiveNotArmed, LivePublishingUnavailable, PublishBlocked, PublishService
 from app.services.x_poster import build_live_poster_factory
 from app.services.x_connection import XConnectionError, XConnectionService
@@ -497,6 +499,7 @@ def _fundly_status_response(knowledge_status, facts) -> FundlyKnowledgeStatus:
 
     return FundlyKnowledgeStatus(
         file=source(knowledge_status.file),
+        saved=source(knowledge_status.saved),
         api=source(knowledge_status.api),
         file_path=knowledge_status.file_path,
         total_facts=len(facts),
@@ -520,6 +523,53 @@ async def fundly_knowledge_refresh(
     """Re-read the facts file and re-fetch the Fundly API now, ignoring the cache."""
     status = await knowledge.status(refresh=True)
     return _fundly_status_response(status, await knowledge.facts())
+
+
+def _saved_facts_response(records, skipped: int = 0) -> SavedSiteFactsResponse:
+    items = [
+        SavedSiteFact(id=r.id, text=r.text, source_url=r.source_url, created_at=_aware_iso(r.created_at)) for r in records
+    ]
+    return SavedSiteFactsResponse(items=items, total=len(items), skipped=skipped)
+
+
+def _aware_iso(value) -> str:
+    return (value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)).isoformat()
+
+
+@router.post("/api/fundly/site/scan", response_model=SiteScanResponse, tags=["fundly"])
+async def fundly_site_scan(payload: SiteScanRequest, http_request: Request) -> SiteScanResponse:
+    """Read one public page and propose facts from it. Nothing is saved or used until you approve it."""
+    reader: SiteReader = http_request.app.state.site_reader
+    generator: ContentGenerator = http_request.app.state.content_generator
+    try:
+        page = await reader.read(payload.url)
+    except SiteReadError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
+    try:
+        proposals = await generator.propose_facts(page.text, page.url)
+    except ContentGenerationError as exc:
+        raise _ai_http_error(exc) from exc
+    return SiteScanResponse(url=page.url, title=page.title, page_chars=len(page.text), proposals=proposals)
+
+
+@router.get("/api/fundly/site/facts", response_model=SavedSiteFactsResponse, tags=["fundly"])
+def fundly_site_facts(session: Session = Depends(get_session)) -> SavedSiteFactsResponse:
+    """Facts from the website that you approved."""
+    return _saved_facts_response(site_facts.list_facts(session))
+
+
+@router.post("/api/fundly/site/facts", response_model=SavedSiteFactsResponse, tags=["fundly"])
+def fundly_site_facts_save(payload: SiteFactsSaveRequest, session: Session = Depends(get_session)) -> SavedSiteFactsResponse:
+    """Save the facts you approved. Each is checked again; unsafe, duplicate or over-limit ones are skipped."""
+    records, skipped = site_facts.add_facts(session, payload.url, payload.facts)
+    return _saved_facts_response(records, skipped)
+
+
+@router.delete("/api/fundly/site/facts/{fact_id}", response_model=SavedSiteFactsResponse, tags=["fundly"])
+def fundly_site_fact_delete(fact_id: str, session: Session = Depends(get_session)) -> SavedSiteFactsResponse:
+    if not site_facts.delete_fact(session, fact_id):
+        raise HTTPException(status_code=404, detail="That fact was not found.")
+    return _saved_facts_response(site_facts.list_facts(session))
 
 
 @router.get("/api/x/status", response_model=XConnectionStatus, tags=["x"])
@@ -860,6 +910,7 @@ def create_app(
     mentions_service: MentionsService | None = None,
     analytics_service: AnalyticsService | None = None,
     knowledge: FundlyKnowledge | None = None,
+    site_reader: SiteReader | None = None,
 ) -> FastAPI:
     """Create an app with an injectable session factory for isolated tests."""
     application = FastAPI(
@@ -873,6 +924,13 @@ def create_app(
     application.state.session_factory = session_factory or SessionFactory
     application.state.draft_repository = repository or DraftRepository()
     application.state.fundly_knowledge = knowledge or FundlyKnowledge()
+    application.state.site_reader = site_reader or SiteReader()
+
+    def _saved_site_facts() -> list[Fact]:
+        with application.state.session_factory() as session:
+            return [Fact(record.text, site_facts.SECTION) for record in site_facts.list_facts(session)]
+
+    application.state.fundly_knowledge.set_saved_provider(_saved_site_facts)
     application.state.content_generator = content_generator or ContentGenerator(
         knowledge=application.state.fundly_knowledge
     )

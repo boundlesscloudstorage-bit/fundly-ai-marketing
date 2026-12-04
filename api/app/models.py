@@ -570,10 +570,40 @@ class FundlyFactItem(StrictModel):
 
 class FundlyKnowledgeStatus(StrictModel):
     file: FundlySourceStatus
+    saved: FundlySourceStatus
     api: FundlySourceStatus
     file_path: str
     total_facts: int
     facts: list[FundlyFactItem]
+
+
+class SiteScanRequest(StrictModel):
+    url: str = Field(min_length=8, max_length=300)
+
+
+class SiteScanResponse(StrictModel):
+    url: str
+    title: str
+    page_chars: int = Field(ge=0)
+    proposals: list[str]
+
+
+class SiteFactsSaveRequest(StrictModel):
+    url: str = Field(min_length=8, max_length=300)
+    facts: list[str] = Field(min_length=1, max_length=12)
+
+
+class SavedSiteFact(StrictModel):
+    id: str
+    text: str
+    source_url: str
+    created_at: str
+
+
+class SavedSiteFactsResponse(StrictModel):
+    items: list[SavedSiteFact]
+    total: int = Field(ge=0)
+    skipped: int = Field(default=0, ge=0)
 
 
 class LinkTrackingStatus(StrictModel):

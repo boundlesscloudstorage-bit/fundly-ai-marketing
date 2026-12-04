@@ -823,6 +823,7 @@ export type FundlySourceStatus = {
 
 export type FundlyKnowledgeStatus = {
   file: FundlySourceStatus;
+  saved: FundlySourceStatus;
   api: FundlySourceStatus;
   file_path: string;
   total_facts: number;
@@ -844,6 +845,7 @@ export function isFundlyKnowledgeStatus(value: unknown): value is FundlyKnowledg
   return (
     isRecord(value) &&
     isFundlySourceStatus(value.file) &&
+    isFundlySourceStatus(value.saved) &&
     isFundlySourceStatus(value.api) &&
     isString(value.file_path) &&
     isNumber(value.total_facts) &&
@@ -931,4 +933,39 @@ export function beaconSchedulerSchedule(dueTimes: string[]): void {
   } catch {
     // best effort; the 6-hour safety check covers a missed update
   }
+}
+
+// ---- Facts learned from the website (read the page, propose facts, you approve) ----
+export type SiteScanResponse = { url: string; title: string; page_chars: number; proposals: string[] };
+export type SavedSiteFact = { id: string; text: string; source_url: string; created_at: string };
+export type SavedSiteFactsResponse = { items: SavedSiteFact[]; total: number; skipped: number };
+
+export function isSiteScanResponse(value: unknown): value is SiteScanResponse {
+  return isRecord(value) && isString(value.url) && isString(value.title) && isNumber(value.page_chars) && isStringArray(value.proposals);
+}
+
+export function isSavedSiteFactsResponse(value: unknown): value is SavedSiteFactsResponse {
+  return (
+    isRecord(value) &&
+    isNumber(value.total) &&
+    isNumber(value.skipped) &&
+    Array.isArray(value.items) &&
+    value.items.every((item) => isRecord(item) && isString(item.id) && isString(item.text) && isString(item.source_url) && isString(item.created_at))
+  );
+}
+
+export function scanSite(url: string): Promise<SiteScanResponse> {
+  return requestApiData("/api/fundly/site/scan", isSiteScanResponse, { method: "POST", body: { url } });
+}
+
+export function getSavedSiteFacts(signal?: AbortSignal): Promise<SavedSiteFactsResponse> {
+  return requestApiData("/api/fundly/site/facts", isSavedSiteFactsResponse, { signal });
+}
+
+export function saveSiteFacts(url: string, facts: string[]): Promise<SavedSiteFactsResponse> {
+  return requestApiData("/api/fundly/site/facts", isSavedSiteFactsResponse, { method: "POST", body: { url, facts } });
+}
+
+export function deleteSiteFact(id: string): Promise<SavedSiteFactsResponse> {
+  return requestApiData(`/api/fundly/site/facts/${encodeURIComponent(id)}`, isSavedSiteFactsResponse, { method: "DELETE" });
 }

@@ -6,3 +6,12 @@
 :root[data-theme="dark"] .fundly-sources{color:#aaa6bb}
 :root[data-theme="dark"] .fundly-sources strong{color:#f1eff8}
 :root[data-theme="dark"] .fundly-fact-groups ul{color:#c9c5d8}
+.site-reader{display:grid;gap:8px;border-top:1px solid #efedf3;padding-top:12px}
+.site-reader-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.site-reader-row input[type="url"]{flex:1 1 260px;min-width:0;border:1px solid #e9e7ee;border-radius:7px;background:#fff;color:#343246;padding:8px 10px;font:inherit;font-size:11px}
+.site-proposals ul,.site-saved ul{margin:4px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:11px;color:#555064}
+.site-proposals label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+.site-saved li{display:flex;gap:10px;justify-content:space-between;align-items:center}
+:root[data-theme="dark"] .site-reader{border-top-color:#2e2a42}
+:root[data-theme="dark"] .site-reader-row input[type="url"]{background:#1d1a2e;border-color:#2e2a42;color:#f1eff8}
+:root[data-theme="dark"] .site-proposals ul,:root[data-theme="dark"] .site-saved ul{color:#c9c5d8}

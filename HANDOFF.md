@@ -7,7 +7,7 @@ Current state of the Fundly AI Marketing Agent, for whoever (person or AI agent)
 - Next.js dashboard (`web/`): campaigns, content studio, saved drafts, local calendar, search/export, **Poster Studio** (SVG/PNG download).
 - Guardrails: unsupported-investment-claim filter on drafts and posters; every poster carries a risk disclaimer.
 - **X publishing pipeline in dry-run mode**: `app/services/publisher.py`, `app/publish_worker.py`, `publish_log`/`app_settings` tables (migration `20261202_05`), dashboard "X publishing" panel with pause switch and audit log. Nothing is ever sent to X yet.
-- Checks: `cd api && python -m unittest discover -s tests` (210 tests; also `cd web && npm run test:cloudflare`), `cd web && npm run lint && npm run build`.
+- Checks: `cd api && python -m unittest discover -s tests` (232 tests; also `cd web && npm run test:cloudflare`), `cd web && npm run lint && npm run build`.
 
 ## Build tracker (update every session)
 | # | Item | Status | Notes |
@@ -52,3 +52,6 @@ Save draft is idempotent (one click creates the draft; later edits update that s
 - `api/.env` holds secrets (Gemini key); never commit or paste it. It is git-ignored.
 - `api/.venv` and `web/node_modules` are Windows installs; skip them when scanning the repo (use `git ls-files`).
 - Poster PNG export happens in the browser (canvas); server-side PNG will be needed for automated publishing.
+
+## Facts from the website (added 2026-12-03)
+Dashboard > Fundly facts > "Learn from your website": enter an https page address, the API reads it (`app/services/site_reader.py`: https only, public addresses only, 3 redirects max, 500 KB, 10 s, scripts/styles dropped), Gemini proposes up to 12 short facts (`ContentGenerator.propose_facts`, page text treated as untrusted data, claims filter applied), and a person ticks the true ones. Approved facts are stored in table `fundly_site_facts` (migration 20261203_10, max 40, `app/services/site_facts.py`) and merged into the writer's context after the facts file and before the optional Fundly API. Routes: `POST /api/fundly/site/scan`, `GET/POST /api/fundly/site/facts`, `DELETE /api/fundly/site/facts/{id}`. Nothing is saved or used without approval. Pages built only with JavaScript give little text and are refused with advice.
