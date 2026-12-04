@@ -227,8 +227,8 @@ function DraftCard({
       </div>
       {editing ? (
         <div className="saved-draft-edit">
-          <label>Caption<textarea value={caption} maxLength={2800} onChange={(event) => setCaption(event.target.value)} /></label>
-          <label>Hashtags<input value={hashtags} onChange={(event) => setHashtags(event.target.value)} aria-describedby={`hashtags-help-${draft.id}`} /></label>
+          <label className="workflow-field">Caption<textarea rows={6} value={caption} maxLength={2800} onChange={(event) => setCaption(event.target.value)} /></label>
+          <label className="workflow-field">Hashtags<input value={hashtags} onChange={(event) => setHashtags(event.target.value)} aria-describedby={`hashtags-help-${draft.id}`} /></label>
           <span className="field-help" id={`hashtags-help-${draft.id}`}>Separate tags with spaces or commas.</span>
         </div>
       ) : (
