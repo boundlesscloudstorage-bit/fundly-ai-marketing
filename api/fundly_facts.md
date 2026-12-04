@@ -9,17 +9,25 @@ How it works
 - Anything not listed here, the writer keeps general and never invents.
 -->
 
+<!-- TEST VERSION written 2026-12-03: only things already shown in the app. Replace with approved facts before going live. -->
+
 ## What Fundly is
-<!-- - Fundly is ... -->
+- Fundly's website is https://fundly.uk and its X account is @fundlyai.
+- Fundly's posts help people build better money habits, such as saving regularly and planning ahead.
+- Fundly's content is for education only and is not financial advice.
+
+## Voice and style
+- Fundly speaks in a friendly, plain-English, encouraging voice, with no jargon.
+- Posts focus on small, practical steps people can start today.
 
 ## Features you can mention
-<!-- - Fundly lets you ... -->
+<!-- TEST FILE: add real Fundly features here, one per line, e.g. "- Fundly lets you ..." -->
 
 ## Milestones and news
 <!-- - Fundly launched ... -->
 
 ## Approved links and calls to action
-<!-- - Learn more at https://fundly.uk -->
+- Start saving today: https://fundly.uk/start
 
 ## Never say
-<!-- Write plain notes to yourself here as comments; only "- " lines under headings are used. -->
+<!-- Notes to yourself (comments are ignored): no promised returns, no "guaranteed", no "risk-free", no named competitors. -->
