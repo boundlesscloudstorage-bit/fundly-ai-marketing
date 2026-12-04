@@ -152,6 +152,14 @@ export default function FundlyFactsPanel() {
         {scan && scan.proposals.length > 0 && (
           <div className="site-proposals">
             <p className="publishing-note">Read “{scan.title || scan.url}”. Tick only the facts that are true today:</p>
+            <div className="publishing-actions">
+              <button className="secondary-action" type="button" disabled={siteBusy || picked.size === scan.proposals.length} onClick={() => setPicked(new Set(scan.proposals))}>
+                Select all
+              </button>
+              <button className="secondary-action" type="button" disabled={siteBusy || picked.size === 0} onClick={() => setPicked(new Set())}>
+                Clear all
+              </button>
+            </div>
             <ul>
               {scan.proposals.map((text) => (
                 <li key={text}>
