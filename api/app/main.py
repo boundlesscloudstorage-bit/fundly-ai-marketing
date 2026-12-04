@@ -158,11 +158,10 @@ def get_overview(
     """Return real counts from the workspace: campaigns, scheduled content, drafts waiting and posts published."""
     campaigns = campaign_repository.list(session)
     calendar_entries = calendar_repository.list(session)
-    with session.begin():
-        drafts_waiting = session.scalar(select(func.count()).select_from(DraftRecord).where(DraftRecord.status == "draft")) or 0
-        published = session.scalar(
-            select(func.count()).select_from(PublishLogRecord).where(PublishLogRecord.mode == "live", PublishLogRecord.status == "published")
-        ) or 0
+    drafts_waiting = session.scalar(select(func.count()).select_from(DraftRecord).where(DraftRecord.status == "draft")) or 0
+    published = session.scalar(
+        select(func.count()).select_from(PublishLogRecord).where(PublishLogRecord.mode == "live", PublishLogRecord.status == "published")
+    ) or 0
     overview = {
         "brand_id": OVERVIEW["brand_id"],
         "brand_name": OVERVIEW["brand_name"],
