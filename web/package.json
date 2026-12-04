@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint src",
     "build:pages": "node scripts/build-pages.mjs",
-    "test:cloudflare": "node --test cloudflare/proxy.test.mjs"
+    "test:cloudflare": "node --test cloudflare/proxy.test.mjs cloudflare/scheduler.test.mjs"
   },
   "dependencies": {
     "next": "15.5.9",

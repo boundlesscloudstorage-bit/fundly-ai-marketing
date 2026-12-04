@@ -1,9 +1,9 @@
 # Hosting the Fundly AI Marketing Agent (free setup)
 
-Pieces: **Supabase** (database) · **Render Free** (API) · **Cloudflare Workers** (dashboard) · **Cloudflare Access** (login) · **Cloudflare Cron Worker** (scheduler).
+Pieces: **Supabase** (database) · **Render Free** (API) · **Cloudflare Workers** (dashboard) · **Cloudflare Access** (login) · **the same Worker's 10-minute cron** (scheduler, only active while you are here).
 Keep every key, token and connection string out of chat and out of git: type them only into the provider's settings page or `api/.env`.
 
-Free-plan behaviour to expect: Render sleeps after ~15 idle minutes and takes about a minute to wake. A free Supabase project is paused after about a week with too little database activity (a few requests a day is usually enough); the scheduler's 10-minute run touches the database, which should keep it active. If it is ever paused, restore it from the Supabase dashboard; the data is kept.
+Free-plan behaviour to expect: Render sleeps after ~15 idle minutes and takes about a minute to wake. A free Supabase project is paused after about a week with too little database activity (a few requests a day is usually enough); using the dashboard regularly keeps it active; the scheduler deliberately stays off when you are away. If it is ever paused, restore it from the Supabase dashboard; the data is kept.
 
 ## 1. Supabase database
 1. Open your Supabase project. (If you create a new one, choose Frankfurt; your existing one is in Ireland, which is fine. Pick Frankfurt on Render either way.)
@@ -41,15 +41,12 @@ Cloudflare now deploys sites as Workers with static files. `web/wrangler.toml` s
 ## 4. Login with Cloudflare Access (do this before sharing the link)
 In the Worker's **Settings > Domains & Routes**, turn on **Cloudflare Access** for the `workers.dev` address (or use **Zero Trust > Access > Applications > Self-hosted** for the hostname), and allow only your own email. Without this step anyone with the link could use the dashboard.
 
-## 5. Scheduler
-```powershell
-cd cloudflare-cron
-npx wrangler login
-npx wrangler secret put API_ORIGIN
-npx wrangler secret put API_ACCESS_KEY
-npx wrangler deploy
-```
-It runs every 10 minutes: wakes the API, then calls `/api/publishing/run`. The API still refuses to post live unless live mode is on, scheduled posting is armed, and publishing is not paused.
+## 5. Scheduler (built into the dashboard Worker)
+No separate Worker. Create a free **KV namespace** named `fundly-state` (Storage & databases > KV) and put its ID in `web/wrangler.toml` (`[[kv_namespaces]]`, binding `STATE`). The Worker's cron (`*/10 * * * *`) then runs the scheduler, but only when:
+- you are logged in with the dashboard open (the page sends a heartbeat every 5 minutes; the scheduler stays active 30 minutes after the last one), **or** Away mode is on (Scheduler panel: 8 hours, 24 hours, 2 days, 7 days), **and**
+- a scheduled post is due (the dashboard and each run refresh the list from `GET /api/publishing/schedule`).
+
+Otherwise it does nothing, not even waking the Render API. The API still refuses to post live unless live mode is on, scheduled posting is armed and publishing is not paused. The old `cloudflare-cron/` folder is no longer used.
 
 ## 6. Check it
 - Open the dashboard (after Access login): panels load, X shows connected.
@@ -57,4 +54,4 @@ It runs every 10 minutes: wakes the API, then calls `/api/publishing/run`. The A
 - Only then set `X_PUBLISH_MODE=live` on Render and do the first **Post now** by hand.
 
 ## Tests for these pieces
-`cd web && npm run test:cloudflare` and `node --test ../cloudflare-cron/scheduler.test.mjs`; API tests as usual.
+`cd web && npm run test:cloudflare` (proxy, presence and scheduler tests); API tests as usual.

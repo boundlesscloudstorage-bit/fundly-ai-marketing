@@ -10,4 +10,14 @@ binding = "ASSETS"
 run_worker_first = ["/api/*"]
 not_found_handling = "404-page"
 
+# Where the dashboard remembers "I am here" and "Away mode" (a free KV namespace named fundly-state).
+[[kv_namespaces]]
+binding = "STATE"
+id = "455b54d4691744b0930a03312146f9bf"
+
+# Every 10 minutes the scheduler checks that memory. It does nothing - not even waking the API - unless you are
+# logged in (or Away mode is on) and a scheduled post is due.
+[triggers]
+crons = ["*/10 * * * *"]
+
 # Secrets (set in the Cloudflare dashboard, never in this file): API_ORIGIN, API_ACCESS_KEY

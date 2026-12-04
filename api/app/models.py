@@ -329,6 +329,13 @@ class PublishStatusResponse(StrictModel):
     note: str
 
 
+class PublishScheduleResponse(StrictModel):
+    """When the next scheduled X posts are due, so a scheduler can stay asleep until then."""
+
+    will_run: bool
+    due_times: list[str]
+
+
 class PublishRunResponse(StrictModel):
     mode: str
     paused: bool

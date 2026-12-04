@@ -11,7 +11,16 @@ $atLogOn = New-ScheduledTaskTrigger -AtLogOn
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew `
     -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
-Register-ScheduledTask -TaskName "Fundly AutoSync" -Action $action `
-    -Trigger @($every15, $atLogOn) -Settings $settings -Force | Out-Null
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
+try {
+    Register-ScheduledTask -TaskName "Fundly AutoSync" -Action $action `
+        -Trigger @($every15, $atLogOn) -Settings $settings -Principal $principal -Force `
+        -ErrorAction Stop | Out-Null
+} catch {
+    Write-Host "Could not create the task: $($_.Exception.Message)"
+    Write-Host "Close this window, open PowerShell with 'Run as administrator', and run this script again."
+    exit 1
+}
 Write-Host "Installed. Log file: $env:LOCALAPPDATA\fundly-autosync.log"
 Start-ScheduledTask -TaskName "Fundly AutoSync"

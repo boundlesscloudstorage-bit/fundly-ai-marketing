@@ -887,3 +887,50 @@ export function getLinkTracking(signal?: AbortSignal): Promise<LinkTrackingStatu
 export function setLinkTracking(enabled: boolean): Promise<LinkTrackingStatus> {
   return requestApiData("/api/link-tracking", isLinkTrackingStatus, { method: "POST", body: { enabled } });
 }
+
+// ---- Scheduler presence (served by the dashboard Worker; absent when running against the local API) ----
+export type SchedulerState = {
+  here: boolean;
+  away: boolean;
+  away_until: string | null;
+  scheduled_count: number;
+  waiting_count: number;
+  next_due: string | null;
+  last_run: { at: string; ok: boolean; reason?: string; status?: number } | null;
+};
+
+export function isSchedulerState(value: unknown): value is SchedulerState {
+  return (
+    isRecord(value) &&
+    isBoolean(value.here) &&
+    isBoolean(value.away) &&
+    isNumber(value.scheduled_count) &&
+    isNumber(value.waiting_count)
+  );
+}
+
+export type PublishSchedule = { will_run: boolean; due_times: string[] };
+
+export function isPublishSchedule(value: unknown): value is PublishSchedule {
+  return isRecord(value) && isBoolean(value.will_run) && Array.isArray(value.due_times) && value.due_times.every((time) => typeof time === "string");
+}
+
+export function getPublishSchedule(signal?: AbortSignal): Promise<PublishSchedule> {
+  return requestApiData("/api/publishing/schedule", isPublishSchedule, { signal });
+}
+
+/** Resolves to null when the scheduler storage is not available (local API or not set up yet). */
+export async function getSchedulerState(signal?: AbortSignal): Promise<SchedulerState | null> {
+  const response = await fetch(`${API_BASE_URL}/api/_state`, { headers: { Accept: "application/json" }, signal });
+  if (!response.ok) return null;
+  const payload: unknown = await response.json().catch(() => null);
+  return isSchedulerState(payload) ? payload : null;
+}
+
+export function sendSchedulerHeartbeat(dueTimes: string[] | null): Promise<SchedulerState> {
+  return requestApiData("/api/_presence", isSchedulerState, { method: "POST", body: dueTimes ? { due_times: dueTimes } : {} });
+}
+
+export function setAwayMode(hours: number, dueTimes: string[] | null): Promise<SchedulerState> {
+  return requestApiData("/api/_away", isSchedulerState, { method: "POST", body: dueTimes ? { hours, due_times: dueTimes } : { hours } });
+}
