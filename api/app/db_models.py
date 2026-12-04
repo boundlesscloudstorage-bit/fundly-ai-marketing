@@ -207,3 +207,14 @@ class PostMetricRecord(Base):
     quotes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     bookmarks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     captured_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class SiteFactRecord(Base):
+    """A fact learned from the website that a person read and approved. Used by the writer like the facts file."""
+
+    __tablename__ = "fundly_site_facts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    text: Mapped[str] = mapped_column(String(300), nullable=False)
+    source_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    created_at: Mapped[object] = mapped_column(DateTime(timezone=True), nullable=False)

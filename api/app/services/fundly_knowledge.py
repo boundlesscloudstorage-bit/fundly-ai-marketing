@@ -47,6 +47,7 @@ class SourceState:
 @dataclass
 class KnowledgeStatus:
     file: SourceState = field(default_factory=SourceState)
+    saved: SourceState = field(default_factory=SourceState)
     api: SourceState = field(default_factory=SourceState)
     file_path: str = ""
 
@@ -121,6 +122,24 @@ class FundlyKnowledge:
         self._api_fetched_at: float | None = None
         self._status = KnowledgeStatus(file_path=str(self._settings.facts_file))
         self._lock = asyncio.Lock()
+        self._saved_provider = None
+
+    def set_saved_provider(self, provider) -> None:
+        """provider() returns the facts a person approved from the website (kept in the database)."""
+        self._saved_provider = provider
+
+    def _read_saved(self) -> list[Fact]:
+        state = SourceState(enabled=self._saved_provider is not None)
+        facts: list[Fact] = []
+        if self._saved_provider is not None:
+            try:
+                facts = list(self._saved_provider())
+            except Exception:  # the database being briefly unavailable must never stop the writer
+                state.error = "The saved website facts could not be read."
+        state.facts = len(facts)
+        state.refreshed_at = time.time()
+        self._status.saved = state
+        return facts
 
     # -- file -----------------------------------------------------------
     def _read_file(self) -> list[Fact]:
@@ -180,10 +199,11 @@ class FundlyKnowledge:
     async def facts(self, force: bool = False) -> list[Fact]:
         async with self._lock:
             file_facts = self._read_file()
+            saved_facts = self._read_saved()
             await self._refresh_api(force)
             seen: set[str] = set()
             merged: list[Fact] = []
-            for fact in [*file_facts, *self._api_facts]:  # your own file wins on duplicates
+            for fact in [*file_facts, *saved_facts, *self._api_facts]:  # your own file wins on duplicates
                 key = fact.text.lower()
                 if key not in seen:
                     seen.add(key)
